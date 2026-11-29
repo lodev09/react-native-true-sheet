@@ -279,10 +279,6 @@ static const CGFloat TrueSheetFloatingSheetInset = 8;
 // bottom safe-area inset; anything taller is edge-attached and gets it added.
 static const CGFloat TrueSheetFloatingDetentMaxHeight = 100;
 
-// UIKit resolves the system medium detent to this fraction of the maximum
-// detent height (measured on iPhone and iPad, iOS 26 and 27).
-static const CGFloat TrueSheetMediumDetentFraction = 0.56;
-
 // Only phone sheets absorb the bottom safe-area inset — non-phone idioms
 // (iPad form sheets) are inset from the screen edge by UIKit.
 static BOOL TrueSheetIsPhoneIdiom(void) {
@@ -469,25 +465,20 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 // keyboard on top, up to the maximum.
 - (CGFloat)keyboardFirstDetentHeight {
   CGFloat firstHeight = [_detentCalculator.resolvedDetentHeights.firstObject doubleValue];
-  CGFloat maxHeight = _detentCalculator.maxDetentHeight;
 
   // System detents (iOS 15) resolve nothing to read — measure the sheet as the
-  // drag began. Resting at the first detent's system detent, that's the height
-  // itself; resting at large, it's UIKit's maximum, which medium resolves from.
+  // drag began, when it rested at the first detent's system detent
   if (firstHeight <= 0) {
     if (!_isDragging || _dragStartIndex < 0 || _dragStartIndex >= (NSInteger)self.detents.count) {
       return 0;
     }
     BOOL startsLarge = [self isLargeSystemDetent:self.detents[_dragStartIndex]];
-    if (startsLarge == [self isLargeSystemDetent:self.detents.firstObject]) {
-      return _dragStartHeight;
-    }
-    maxHeight = _dragStartHeight - [self bottomSafeAreaForHeight:_dragStartHeight];
-    firstHeight = maxHeight * TrueSheetMediumDetentFraction;
+    return startsLarge == [self isLargeSystemDetent:self.detents.firstObject] ? _dragStartHeight : 0;
   }
 
   CGFloat growth = [self keyboardMovesSheet] ? 0 : [self keyboardGrowthForCoveredHeight:[self keyboardCoveredHeight]];
   CGFloat grownHeight = firstHeight + [self bottomSafeAreaForHeight:firstHeight] + growth;
+  CGFloat maxHeight = _detentCalculator.maxDetentHeight;
   return fmin(grownHeight, maxHeight + [self bottomSafeAreaForHeight:maxHeight]);
 }
 
