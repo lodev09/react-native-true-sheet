@@ -1324,8 +1324,12 @@ export const Content = React.forwardRef<HTMLDivElement, ContentProps>(
         state.rafId = state.movingCount > 0 ? window.requestAnimationFrame(tick) : null;
       };
 
+      // `will-change: transform` only while moving: with it, the browser keeps the drawer's text
+      // drawn once and moves that image, between two pixels at a fractional detent (blurred text).
+      // Removed at rest, the drawer is drawn again on whole pixels.
       state.start = () => {
         state.movingCount += 1;
+        drawer.style.willChange = 'transform';
         if (state.rafId === null) {
           state.rafId = window.requestAnimationFrame(tick);
         }
@@ -1333,8 +1337,11 @@ export const Content = React.forwardRef<HTMLDivElement, ContentProps>(
 
       state.stop = () => {
         state.movingCount = Math.max(0, state.movingCount - 1);
-        // RAF loop will exit on its next tick; emit the settled position now.
-        if (state.movingCount === 0) emit();
+        if (state.movingCount === 0) {
+          drawer.style.willChange = '';
+          // RAF loop will exit on its next tick; emit the settled position now.
+          emit();
+        }
       };
 
       const wrapper = drawer.closest<HTMLElement>('[data-vaul-detached-wrapper]');

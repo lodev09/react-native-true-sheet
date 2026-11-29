@@ -174,6 +174,37 @@ describe('keyboard viewport', () => {
   });
 });
 
+describe('drawer layer', () => {
+  it('hints the transform only while the drawer moves', () => {
+    const drawer = new MockElement();
+    render(
+      <Drawer.Root open snapPoints={[0.5, 1]} activeSnapPoint={0.5} fadeFromIndex={0}>
+        <Drawer.Content />
+      </Drawer.Root>,
+      {
+        createNodeMock: ({ props }) =>
+          'data-vaul-drawer' in (props as object) ? drawer : new MockElement(),
+      }
+    );
+    const listener = (type: string) =>
+      drawer.addEventListener.mock.calls.find(([name]) => name === type)?.[1];
+    const run = listener('transitionrun');
+    const end = listener('transitionend');
+    const event = (propertyName: string) => ({ target: drawer, propertyName });
+
+    expect(drawer.style.willChange).toBeFalsy();
+    act(() => {
+      run(event('transform'));
+      run(event('--snap-point-height'));
+    });
+    expect(drawer.style.willChange).toBe('transform');
+    act(() => end(event('transform')));
+    expect(drawer.style.willChange).toBe('transform');
+    act(() => end(event('--snap-point-height')));
+    expect(drawer.style.willChange).toBe('');
+  });
+});
+
 describe('server rendering', () => {
   const isHydrated = useIsHydrated as jest.Mock;
 
