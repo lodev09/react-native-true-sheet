@@ -34,11 +34,10 @@ import { TrueSheetProvider } from '@lodev09/react-native-true-sheet';
 import { ReanimatedTrueSheetProvider } from '@lodev09/react-native-true-sheet/reanimated';
 
 import { Button, ButtonGroup, DemoContent, Footer, Header, Spacer, Text } from '../components';
-import { BLUE, DARK, GAP, HEADER_HEIGHT, SPACING } from '../utils';
+import { BLUE, DARK, GAP, HEADER_HEIGHT, INPUT_HEIGHT, SPACING } from '../utils';
 
 import {
   BasicSheet,
-  BlankSheet,
   FlatListSheet,
   GestureSheet,
   PromptSheet,
@@ -103,8 +102,9 @@ const MapScreenInner = ({
   const scrollViewSheet = useRef<TrueSheet>(null);
   const flatListSheet = useRef<TrueSheet>(null);
   const gestureSheet = useRef<TrueSheet>(null);
-  const zoomSheet = useRef<TrueSheet>(null);
-  const zoomButton = useRef<View>(null);
+
+  const basicButton = useRef<View>(null);
+  const flatListButton = useRef<View>(null);
 
   const [anchorLeft, setAnchorLeft] = useState(false);
   const [scrollViewLoading, setScrollViewLoading] = useState(false);
@@ -140,6 +140,10 @@ const MapScreenInner = ({
       setScrollViewLoading(false);
     });
   };
+
+  // A full-width input at `y` in a window-wide sheet. Tablet sheets are narrower.
+  const inputRect = (y: number) =>
+    isTablet ? undefined : { x: SPACING, y, width: width - SPACING * 2, height: INPUT_HEIGHT };
 
   const maxContentWidth = anchorLeft ? width * 0.4 : 500;
   const sheetOffset = isTablet ? -(width - maxContentWidth) / 2 + SPACING : 0;
@@ -236,6 +240,7 @@ const MapScreenInner = ({
             <Text style={styles.subtitle}>The true native bottom sheet experience.</Text>
           </View>
           <Button
+            ref={basicButton}
             text="TrueSheet View"
             hint="Long press to stress test"
             onPress={() => presentBasicSheet(0)}
@@ -265,13 +270,12 @@ const MapScreenInner = ({
               disabled={scrollViewLoading}
               onPress={presentScrollViewSheet}
             />
-            <Button text="FlatList" onPress={() => flatListSheet.current?.present()} />
+            <Button
+              ref={flatListButton}
+              text="FlatList"
+              onPress={() => flatListSheet.current?.present()}
+            />
           </ButtonGroup>
-          <Button
-            ref={zoomButton}
-            text="Zoom Transition"
-            onPress={() => zoomSheet.current?.present()}
-          />
           <Spacer />
           {showExtraContent && <DemoContent text="Extra content that changes height" />}
           <ButtonGroup>
@@ -287,14 +291,21 @@ const MapScreenInner = ({
           </ButtonGroup>
           <BasicSheet
             ref={basicSheet}
+            transitionRef={basicButton}
+            // The button turns into the header's input
+            transitionOptions={{ alignmentRect: inputRect(SPACING) }}
             onNavigateToModal={onNavigateToModal}
             onNavigateToTest={onNavigateToTest}
           />
           <PromptSheet ref={promptSheet} />
           <ScrollViewSheet ref={scrollViewSheet} />
-          <FlatListSheet ref={flatListSheet} />
+          <FlatListSheet
+            ref={flatListSheet}
+            transitionRef={flatListButton}
+            // The button turns into the search input below the header
+            transitionOptions={{ alignmentRect: inputRect(HEADER_HEIGHT) }}
+          />
           <GestureSheet ref={gestureSheet} />
-          <BlankSheet ref={zoomSheet} transitionRef={zoomButton} />
         </ScrollView>
       </ReanimatedTrueSheet>
     </View>
