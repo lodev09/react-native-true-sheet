@@ -764,14 +764,31 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
 - (void)handleDimViewTap {
   // The dim stays up while the sheet animates out. Dismissing again from here
-  // would dismiss the presenter once this sheet is gone.
-  if (self.isBeingDismissed || !_isPresented) {
+  // would dismiss the presenter once this sheet is gone. A tap on a non-dismissible
+  // sheet is never queued, even if it becomes dismissible while opening.
+  if (self.isBeingDismissed || !self.dismissible) {
     return;
   }
 
-  if (self.dismissible) {
-    [self.presentingViewController dismissViewControllerAnimated:YES completion:nil];
+  // Still animating in (isPresented flips at viewDidAppear): handle the tap once it lands
+  id<UIViewControllerTransitionCoordinator> presentCoordinator =
+    self.isBeingPresented ? self.transitionCoordinator : nil;
+  if (presentCoordinator) {
+    __weak __typeof(self) weakSelf = self;
+    [presentCoordinator animateAlongsideTransition:nil
+                                        completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+                                          dispatch_async(dispatch_get_main_queue(), ^{
+                                            [weakSelf handleDimViewTap];
+                                          });
+                                        }];
+    return;
   }
+
+  if (!_isPresented) {
+    return;
+  }
+
+  [self.presentingViewController dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
