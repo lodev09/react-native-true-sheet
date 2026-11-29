@@ -175,6 +175,15 @@ describe('keyboard viewport', () => {
 });
 
 describe('drawer layer', () => {
+  // A stylesheet `will-change` would hint the drawer at rest too, which blurs its text at a
+  // fractional detent. Only the JS sets it, while the drawer moves.
+  it('leaves will-change out of the stylesheet', () => {
+    const css = jest
+      .requireActual<typeof import('fs')>('fs')
+      .readFileSync(require.resolve('../web/vaul/style.css'), 'utf8');
+    expect(css).not.toMatch(/will-change/);
+  });
+
   it('hints the transform only while the drawer moves', () => {
     const drawer = new MockElement();
     render(
