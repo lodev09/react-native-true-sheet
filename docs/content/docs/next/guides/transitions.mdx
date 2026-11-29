@@ -6,6 +6,8 @@ keywords: [bottom sheet zoom transition, bottom sheet morph, preferredTransition
 
 On iOS 18+, the sheet can zoom out of the view that opened it and shrink back into it when it closes, the same transition the system uses for its own buttons and sheets.
 
+<Preview label="Transitions" src="/img/previews/transitions.mp4" />
+
 ## How?
 
 Pass a ref to the source view as [`transitionRef`](../reference/configuration#transitionref). The ref is resolved on each `present()`, so the view can mount after the sheet.
