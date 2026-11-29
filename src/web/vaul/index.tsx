@@ -22,6 +22,7 @@ import {
 } from './constants';
 import {
   dampenValue,
+  getSnapPointPixelOffset,
   getSnapPointTransform,
   getTranslate,
   isVertical,
@@ -1324,9 +1325,7 @@ export const Content = React.forwardRef<HTMLDivElement, ContentProps>(
         state.rafId = state.movingCount > 0 ? window.requestAnimationFrame(tick) : null;
       };
 
-      // `will-change: transform` only while moving: with it, the browser keeps the drawer's text
-      // drawn once and moves that image, between two pixels at a fractional detent (blurred text).
-      // Removed at rest, the drawer is drawn again on whole pixels.
+      // Release the compositing hint at rest so the browser can rasterize text at its final position.
       state.start = () => {
         state.movingCount += 1;
         drawer.style.willChange = 'transform';
@@ -1483,7 +1482,7 @@ export const Content = React.forwardRef<HTMLDivElement, ContentProps>(
     const isHydrated = useIsHydrated();
     const [initialSnapPointOffset] = React.useState(() =>
       isHydrated
-        ? `${snapPointsOffset?.[activeSnapPointIndex ?? 0] ?? 0}px`
+        ? getSnapPointPixelOffset(snapPointsOffset?.[activeSnapPointIndex ?? 0] ?? 0, direction)
         : getSnapPointCssOffsetAt(activeSnapPointIndex ?? 0)
     );
     const contentNode = (

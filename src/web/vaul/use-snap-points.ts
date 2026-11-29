@@ -1,6 +1,6 @@
 // @ts-nocheck — vendored upstream, incompatible with noUncheckedIndexedAccess
 import React from 'react';
-import { set, isVertical, getSnapPointTransform } from './helpers';
+import { set, isVertical, getSnapPointTransform, getSnapPointPixelOffset } from './helpers';
 import {
   DEFAULT_PEEK_HEIGHT,
   SHORT_DISMISS_DISTANCE,
@@ -249,7 +249,7 @@ export function useSnapPoints({
           ? `--snap-point-height ${TRANSITIONS.DURATION}s cubic-bezier(${TRANSITIONS.EASE.join(',')})`
           : 'none',
         'transform': getSnapPointTransform(direction),
-        '--snap-point-height': `${dimension}px`,
+        '--snap-point-height': getSnapPointPixelOffset(dimension, direction),
       });
 
       // Snapping implies drag overshoot (if any) should be undone.
@@ -437,7 +437,7 @@ export function useSnapPoints({
       const excess = newValue - snapPointsOffset[0];
       set(drawerRef.current, {
         'transform': getSnapPointTransform(direction),
-        '--snap-point-height': `${snapPointsOffset[0]}px`,
+        '--snap-point-height': getSnapPointPixelOffset(snapPointsOffset[0], direction),
       });
       setDetachedWrapperTransform(excess, false);
       return;
