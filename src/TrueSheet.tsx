@@ -103,6 +103,7 @@ interface TrueSheetState {
   shouldRenderNativeView: boolean;
   initialPresentReady: boolean;
   scrollableHandle: number | null;
+  transitionHandle: number | null;
 }
 
 // Gates auto-present (initialDetentIndex) by one commit. Rendered last in the
@@ -175,6 +176,7 @@ export class TrueSheet
       shouldRenderNativeView: shouldRenderImmediately,
       initialPresentReady: false,
       scrollableHandle: null,
+      transitionHandle: null,
     };
 
     this.onMount = this.onMount.bind(this);
@@ -227,6 +229,20 @@ export class TrueSheet
     if (scrollableHandle !== this.state.scrollableHandle) {
       this.setState({ scrollableHandle });
     }
+  }
+
+  // The source usually lives outside the sheet, so its ref can attach after this
+  // component's commit. Resolved on present; settles once the tag is committed.
+  private updateTransitionHandle(): Promise<void> {
+    const source = this.props.transitionRef?.current;
+    const transitionHandle = source
+      ? findNodeHandle(source as Parameters<typeof findNodeHandle>[0])
+      : null;
+    if (transitionHandle === this.state.transitionHandle) {
+      return Promise.resolve();
+    }
+
+    return new Promise((resolve) => this.setState({ transitionHandle }, resolve));
   }
 
   private validateDetents(): void {
@@ -520,6 +536,7 @@ export class TrueSheet
       }
     }
 
+    await this.updateTransitionHandle();
     await TrueSheetModule?.presentByRef(this.handle, index, animated);
     this.isPresenting = false;
   }
@@ -654,6 +671,7 @@ export class TrueSheet
       placementOffset,
       scrollableOptions,
       footerOptions,
+      transitionOptions,
       presentation = 'page',
       children,
       style,
@@ -668,6 +686,7 @@ export class TrueSheet
     delete rest.lazy;
     delete rest.name;
     delete rest.scrollableRef;
+    delete rest.transitionRef;
     delete rest.onBackPress;
     delete rest.detached;
     delete rest.detachedOffset;
@@ -770,6 +789,12 @@ export class TrueSheet
         placement={placement}
         placementOffset={placementOffset}
         scrollableHandle={this.state.scrollableHandle ?? -1}
+        transitionHandle={this.state.transitionHandle ?? -1}
+        transitionOptions={{
+          transitionType: transitionOptions?.type,
+          alignmentRect: transitionOptions?.alignmentRect,
+          interactiveDismiss: transitionOptions?.interactiveDismiss,
+        }}
         scrollableOptions={scrollableOptions}
         headerOptions={headerOptions}
         footerOptions={{

@@ -290,6 +290,40 @@ export interface FoldOptions {
 }
 
 /**
+ * Options for the sheet's present and dismiss transition.
+ *
+ * @platform ios 18+
+ */
+export interface TransitionOptions {
+  /**
+   * The transition style.
+   *
+   * - `'zoom'`: Zooms out of `transitionRef`, and back into it on dismiss.
+   *   Uses the default transition when `transitionRef` is not set.
+   * - `'cross-dissolve'`, `'cover-vertical'`, `'flip-horizontal'`, `'partial-curl'`:
+   *   The system transitions. They don't use `transitionRef`.
+   *
+   * @default 'zoom'
+   */
+  type?: 'zoom' | 'cross-dissolve' | 'cover-vertical' | 'flip-horizontal' | 'partial-curl';
+
+  /**
+   * Zoom only. The frame in the sheet, in points from its top-left corner, that the
+   * source view lines up with while zooming.
+   */
+  alignmentRect?: { x: number; y: number; width: number; height: number };
+
+  /**
+   * Zoom only. Whether swiping the sheet down zooms it back into `transitionRef`.
+   * When `false`, the swipe slides it down like a normal sheet. To block swipe
+   * dismissal, use `dismissible`.
+   *
+   * @default true
+   */
+  interactiveDismiss?: boolean;
+}
+
+/**
  * Options for footer behavior
  */
 export interface FooterOptions {
@@ -757,6 +791,29 @@ export interface TrueSheetProps extends ViewProps {
     | { getNativeScrollRef(): unknown }
     | null
   >;
+
+  /**
+   * A view outside the sheet that the sheet zooms out of when presented, and back into
+   * when dismissed. Resolved on each `present()`.
+   *
+   * @platform ios 18+
+   *
+   * @example
+   * ```tsx
+   * const buttonRef = useRef<View>(null)
+   *
+   * <Pressable ref={buttonRef} onPress={() => sheet.current?.present()} />
+   * <TrueSheet ref={sheet} transitionRef={buttonRef} />
+   * ```
+   */
+  transitionRef?: RefObject<Component<unknown> | HostInstance | null>;
+
+  /**
+   * Options for the sheet's present and dismiss transition.
+   *
+   * @platform ios 18+
+   */
+  transitionOptions?: TransitionOptions;
 
   /**
    * Options for scrollable behavior.

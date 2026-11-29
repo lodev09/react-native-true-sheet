@@ -20,6 +20,7 @@
 #import "events/TrueSheetFocusEvents.h"
 #import "events/TrueSheetLifecycleEvents.h"
 #import "events/TrueSheetStateEvents.h"
+#import "utils/PlatformUtil.h"
 #import "utils/WindowUtil.h"
 
 #import <react/renderer/components/TrueSheetSpec/EventEmitters.h>
@@ -71,6 +72,8 @@ static void TrueSheetRunAfterTransition(UIViewController *controller, dispatch_b
   TrueSheetViewInsetAdjustment _insetAdjustment;
   ScrollableOptions *_scrollableOptions;
   NSInteger _scrollableHandle;
+  NSInteger _transitionHandle;
+  TrueSheetViewTransitionOptionsStruct _transitionOptions;
   BOOL _initialDetentAnimated;
   BOOL _isSheetUpdatePending;
   BOOL _pendingLayoutUpdate;
@@ -374,6 +377,8 @@ static void TrueSheetRunAfterTransition(UIViewController *controller, dispatch_b
   _initialDetentAnimated = newProps.initialDetentAnimated;
 
   _scrollableHandle = newProps.scrollableHandle;
+  _transitionHandle = newProps.transitionHandle;
+  _transitionOptions = newProps.transitionOptions;
 
   const auto &scrollableOpts = newProps.scrollableOptions;
   ScrollableOptions *options = [[ScrollableOptions alloc] init];
@@ -689,6 +694,8 @@ static void TrueSheetRunAfterTransition(UIViewController *controller, dispatch_b
     _pendingDetents = nil;
   }
 
+  // Before anything reads `sheetPresentationController`, which creates the presentation controller.
+  [self setupPreferredTransitionInWindow:presentingViewController.view.window];
   [_controller setupAnchorViewInView:presentingViewController.view];
   [_controller setupSheetSizing];
   [_controller setupSheetProps];
@@ -743,6 +750,62 @@ static void TrueSheetRunAfterTransition(UIViewController *controller, dispatch_b
     [TrueSheetOverlayView bringOverlaysToFrontInWindow:window];
   }
 }
+
+- (void)setupPreferredTransitionInWindow:(UIWindow *)window {
+#if RNTS_IPHONE_OS_VERSION_AVAILABLE(18_0)
+  if (@available(iOS 18.0, *)) {
+    UIViewControllerTransition *transition = [self preferredTransitionInWindow:window];
+    if (transition) {
+      // `.automatic` resolves to full screen under a preferred transition.
+      _controller.modalPresentationStyle = UIModalPresentationPageSheet;
+    }
+    _controller.preferredTransition = transition;
+  }
+#endif
+}
+
+#if RNTS_IPHONE_OS_VERSION_AVAILABLE(18_0)
+- (nullable UIViewControllerTransition *)preferredTransitionInWindow:(UIWindow *)window API_AVAILABLE(ios(18.0)) {
+  switch (_transitionOptions.transitionType) {
+    case TrueSheetViewTransitionType::CrossDissolve:
+      return [UIViewControllerTransition crossDissolveTransition];
+    case TrueSheetViewTransitionType::CoverVertical:
+      return [UIViewControllerTransition coverVerticalTransition];
+    case TrueSheetViewTransitionType::FlipHorizontal:
+      return [UIViewControllerTransition flipHorizontalTransition];
+    case TrueSheetViewTransitionType::PartialCurl:
+      return [UIViewControllerTransition partialCurlTransition];
+    case TrueSheetViewTransitionType::Zoom:
+      break;
+  }
+
+  // Zooms the sheet out of the view behind `transitionHandle`, and back into it on dismiss.
+  UIView *sourceView = _transitionHandle > 0 ? [window viewWithTag:_transitionHandle] : nil;
+  if (!sourceView) {
+    return nil;
+  }
+
+  UIZoomTransitionOptions *options = [[UIZoomTransitionOptions alloc] init];
+  BOOL interactiveDismiss = _transitionOptions.interactiveDismiss;
+  options.interactiveDismissShouldBegin = ^BOOL(UIZoomTransitionInteractionContext *context) {
+    return interactiveDismiss;
+  };
+
+  const auto &rect = _transitionOptions.alignmentRect;
+  if (rect.width > 0 && rect.height > 0) {
+    CGRect alignmentRect = CGRectMake(rect.x, rect.y, rect.width, rect.height);
+    options.alignmentRectProvider = ^CGRect(UIZoomTransitionAlignmentRectContext *context) {
+      return alignmentRect;
+    };
+  }
+
+  __weak UIView *weakSourceView = sourceView;
+  return [UIViewControllerTransition zoomWithOptions:options
+                                  sourceViewProvider:^UIView *(UIZoomTransitionSourceViewProviderContext *context) {
+                                    return weakSourceView;
+                                  }];
+}
+#endif
 
 - (void)resizeToIndex:(NSInteger)index completion:(nullable TrueSheetCompletionBlock)completion {
   if (!_controller.isPresented) {

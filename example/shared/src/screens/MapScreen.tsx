@@ -38,6 +38,7 @@ import { BLUE, DARK, GAP, HEADER_HEIGHT, SPACING } from '../utils';
 
 import {
   BasicSheet,
+  BlankSheet,
   FlatListSheet,
   GestureSheet,
   PromptSheet,
@@ -102,6 +103,8 @@ const MapScreenInner = ({
   const scrollViewSheet = useRef<TrueSheet>(null);
   const flatListSheet = useRef<TrueSheet>(null);
   const gestureSheet = useRef<TrueSheet>(null);
+  const zoomSheet = useRef<TrueSheet>(null);
+  const zoomButton = useRef<View>(null);
 
   const [anchorLeft, setAnchorLeft] = useState(false);
   const [scrollViewLoading, setScrollViewLoading] = useState(false);
@@ -264,6 +267,11 @@ const MapScreenInner = ({
             />
             <Button text="FlatList" onPress={() => flatListSheet.current?.present()} />
           </ButtonGroup>
+          <Button
+            ref={zoomButton}
+            text="Zoom Transition"
+            onPress={() => zoomSheet.current?.present()}
+          />
           <Spacer />
           {showExtraContent && <DemoContent text="Extra content that changes height" />}
           <ButtonGroup>
@@ -286,6 +294,7 @@ const MapScreenInner = ({
           <ScrollViewSheet ref={scrollViewSheet} />
           <FlatListSheet ref={flatListSheet} />
           <GestureSheet ref={gestureSheet} />
+          <BlankSheet ref={zoomSheet} transitionRef={zoomButton} />
         </ScrollView>
       </ReanimatedTrueSheet>
     </View>
