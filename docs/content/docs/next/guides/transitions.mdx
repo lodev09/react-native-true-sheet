@@ -54,7 +54,7 @@ Tapping outside and swiping down both zoom the sheet back into the source. If th
 ```
 
 - `alignmentRect` lines the source view up with a frame inside the sheet while zooming, instead of the whole sheet.
-- `interactiveDismiss: false` makes a swipe down slide the sheet away like a normal sheet, instead of zooming it back into the source. It does not stop the swipe from dismissing; use [`dismissible`](../reference/configuration#dismissible) for that.
+- `interactiveDismiss: false` makes a swipe down from the lowest detent slide the sheet away like a normal sheet, instead of zooming it back into the source. From a higher detent, a drag always resizes the sheet. It does not stop the swipe from dismissing; use [`dismissible`](../reference/configuration#dismissible) for that.
 - `type` picks `'cross-dissolve'`, `'cover-vertical'` or `'flip-horizontal'`. These don't use `transitionRef`.
 
 ```tsx

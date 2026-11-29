@@ -785,8 +785,11 @@ static void TrueSheetRunAfterTransition(UIViewController *controller, dispatch_b
 
   UIZoomTransitionOptions *options = [[UIZoomTransitionOptions alloc] init];
   BOOL interactiveDismiss = _transitionOptions.interactiveDismiss;
+  __weak TrueSheetViewController *weakController = _controller;
   options.interactiveDismissShouldBegin = ^BOOL(UIZoomTransitionInteractionContext *context) {
-    return interactiveDismiss;
+    // The zoom's drag otherwise wins over the sheet's own, so a drag down from a higher
+    // detent would dismiss instead of resizing.
+    return interactiveDismiss && weakController.currentDetentIndex <= 0;
   };
 
   const auto &rect = _transitionOptions.alignmentRect;

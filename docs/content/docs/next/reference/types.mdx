@@ -179,7 +179,7 @@ Options for the sheet's present and dismiss transition. Requires iOS 18+.
 | - | - | - | - |
 | `type` | `'zoom' \| 'cross-dissolve' \| 'cover-vertical' \| 'flip-horizontal'` | The transition style. `'zoom'` zooms out of [`transitionRef`](configuration#transitionref) and back into it, and uses the default transition when `transitionRef` is not set. The others are the system transitions and don't use `transitionRef`. | `'zoom'` |
 | `alignmentRect` | `{ x, y, width, height }` | Zoom only. The frame in the sheet, in points from its top-left corner, that the source view lines up with while zooming. | |
-| `interactiveDismiss` | `boolean` | Zoom only. Whether swiping the sheet down zooms it back into `transitionRef`. When `false`, the swipe slides it down like a normal sheet. To block swipe dismissal, use [`dismissible`](configuration#dismissible). | `true` |
+| `interactiveDismiss` | `boolean` | Zoom only. Whether swiping the sheet down from its lowest detent zooms it back into `transitionRef`. When `false`, the swipe slides it down like a normal sheet. Higher detents always resize on a drag. To block swipe dismissal, use [`dismissible`](configuration#dismissible). | `true` |
 
 ## `ContentInsetAdjustment`
 

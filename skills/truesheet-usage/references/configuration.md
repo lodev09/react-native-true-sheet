@@ -248,7 +248,7 @@ Like any scroll view, a plugged scrollable needs a bounded height for fixed dete
 {
   type?: 'zoom' | 'cross-dissolve' | 'cover-vertical' | 'flip-horizontal'  // default: 'zoom'
   alignmentRect?: { x: number; y: number; width: number; height: number }  // zoom: frame in the sheet the source lines up with
-  interactiveDismiss?: boolean                                             // zoom: swipe down zooms back (true) or slides (false). default: true
+  interactiveDismiss?: boolean                                             // zoom: swipe down from the lowest detent zooms back (true) or slides (false). default: true
 }
 ```
 - `'zoom'` without `transitionRef` uses the default transition. The other types ignore `transitionRef`.

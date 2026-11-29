@@ -314,9 +314,9 @@ export interface TransitionOptions {
   alignmentRect?: { x: number; y: number; width: number; height: number };
 
   /**
-   * Zoom only. Whether swiping the sheet down zooms it back into `transitionRef`.
-   * When `false`, the swipe slides it down like a normal sheet. To block swipe
-   * dismissal, use `dismissible`.
+   * Zoom only. Whether swiping the sheet down from its lowest detent zooms it back
+   * into `transitionRef`. When `false`, the swipe slides it down like a normal sheet.
+   * Higher detents always resize on a drag. To block swipe dismissal, use `dismissible`.
    *
    * @default true
    */
