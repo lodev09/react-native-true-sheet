@@ -1454,30 +1454,29 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
    * flush with the keyboard without dropping the inset padding from the
    * layout, which would jump at the transition edges.
    */
-  val footerKeyboardShift: Int
+  private val footerKeyboardLift: Int
     get() {
       val footerView = containerView?.footerView ?: return 0
       if (!absoluteFooter || !footerAvoidsKeyboard || currentKeyboardInset <= 0) return 0
       return maxOf(0, currentKeyboardInset + footerKeyboardOffset - footerView.bottomInset)
     }
 
-  fun positionFooter() {
-    if (!isPresented) return
-    val footerView = containerView?.footerView ?: return
-    val sheet = sheetView ?: return
-
-    // A relative footer is laid out by Yoga (pinned to the container's bottom
-    // edge) and stays in the layout flow behind the keyboard — only an
-    // absolute footer floats above it
-    if (!absoluteFooter) {
-      footerView.translationY = 0f
-      footerView.syncTranslationState()
-      return
+  /**
+   * How far the absolute footer sits above the sheet's visible bottom edge
+   * for the keyboard: its lift, less what it rides down with a sheet dragged
+   * below its keyboard-lifted first detent (see getFooterY).
+   */
+  val footerKeyboardShift: Int
+    get() {
+      val lift = footerKeyboardLift
+      if (lift <= 0) return 0
+      val footerView = containerView?.footerView ?: return 0
+      val sheet = sheetView ?: return 0
+      val footerBottom = getFooterY(sheet, footerView.height).toInt() + footerView.height
+      return (sheet.height - sheet.top - footerBottom).coerceIn(0, lift)
     }
 
-    val keyboardShift = footerKeyboardShift
-
-    val footerHeight = footerView.height
+  private fun getFooterY(sheet: View, footerHeight: Int): Float {
     val sheetHeight = sheet.height
 
     // A footer riding when the keyboard started hiding keeps riding as it
@@ -1502,16 +1501,39 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     // spot, behind the keyboard — riding past it, its inset (tucked under the
     // keyboard) would rise back up once the keyboard hides.
     val liftHeight = if (isKeyboardHiding && !ridesKeyboardOut) 0 else currentKeyboardInset
-    val keyboardY = sheetHeight - anchorTop(liftHeight) - footerHeight - keyboardShift
+    val keyboardY = sheetHeight - anchorTop(liftHeight) - footerHeight - footerKeyboardLift
     val restingY = sheetHeight - anchorTop(0) - footerHeight
-    val footerY = minOf(keyboardY, restingY).toFloat()
 
     // Clamp to prevent footer going above safe area
-    val maxAllowedY = (sheetHeight - topInset - footerHeight).toFloat()
-    footerView.y = minOf(footerY, maxAllowedY)
+    return minOf(keyboardY, restingY, sheetHeight - topInset - footerHeight).toFloat()
+  }
+
+  fun positionFooter() {
+    if (!isPresented) return
+    val footerView = containerView?.footerView ?: return
+    val sheet = sheetView ?: return
+
+    // A relative footer is laid out by Yoga (pinned to the container's bottom
+    // edge) and stays in the layout flow behind the keyboard — only an
+    // absolute footer floats above it
+    if (!absoluteFooter) {
+      footerView.translationY = 0f
+      footerView.syncTranslationState()
+      return
+    }
+
+    footerView.y = getFooterY(sheet, footerView.height)
     // Mid-motion slides are synced once the sheet settles or the keyboard
     // lands (handleStateSettled, keyboardDidShow/keyboardDidHide)
     if (!isSheetMoving) footerView.syncTranslationState()
+    // A footer riding a dragged sheet moves its scrollable padding with it.
+    // Pad ahead of the container resize — a scrollable growing first clamps
+    // its scroll position to the padding it still has.
+    val state = behavior?.state
+    val isDragMotion = state == BottomSheetBehavior.STATE_DRAGGING || state == BottomSheetBehavior.STATE_SETTLING
+    if (footerKeyboardLift > 0 && isDragMotion && !isKeyboardTransitioning) {
+      containerView?.contentView?.updateFooterInset()
+    }
     if (!footerAvoidsKeyboard) {
       containerView?.contentView?.updateContentInset()
     }

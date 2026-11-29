@@ -100,6 +100,9 @@ static char TrueSheetAccessibilityHiddenViewsKey;
   BOOL _pendingContentSizeChange;
   BOOL _pendingDetentsChange;
   BOOL _isDragging;
+  // The sheet's height and detent as the current drag began
+  CGFloat _dragStartHeight;
+  NSInteger _dragStartIndex;
   BOOL _isWillDismissEmitted;
 
   // Last bottom safe area observed while presented — reused as the estimate
@@ -275,6 +278,10 @@ static const CGFloat TrueSheetFloatingSheetInset = 8;
 // Largest resolved detent UIKit floats on iOS 26+. A floating sheet gets no
 // bottom safe-area inset; anything taller is edge-attached and gets it added.
 static const CGFloat TrueSheetFloatingDetentMaxHeight = 100;
+
+// UIKit resolves the system medium detent to this fraction of the maximum
+// detent height (measured on iPhone and iPad, iOS 26 and 27).
+static const CGFloat TrueSheetMediumDetentFraction = 0.56;
 
 // Only phone sheets absorb the bottom safe-area inset — non-phone idioms
 // (iPad form sheets) are inset from the screen edge by UIKit.
@@ -462,13 +469,25 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 // keyboard on top, up to the maximum.
 - (CGFloat)keyboardFirstDetentHeight {
   CGFloat firstHeight = [_detentCalculator.resolvedDetentHeights.firstObject doubleValue];
+  CGFloat maxHeight = _detentCalculator.maxDetentHeight;
+
+  // System detents (iOS 15) resolve nothing to read — measure the sheet as the
+  // drag began. Resting at the first detent's system detent, that's the height
+  // itself; resting at large, it's UIKit's maximum, which medium resolves from.
   if (firstHeight <= 0) {
-    return 0;
+    if (!_isDragging || _dragStartIndex < 0 || _dragStartIndex >= (NSInteger)self.detents.count) {
+      return 0;
+    }
+    BOOL startsLarge = [self isLargeSystemDetent:self.detents[_dragStartIndex]];
+    if (startsLarge == [self isLargeSystemDetent:self.detents.firstObject]) {
+      return _dragStartHeight;
+    }
+    maxHeight = _dragStartHeight - [self bottomSafeAreaForHeight:_dragStartHeight];
+    firstHeight = maxHeight * TrueSheetMediumDetentFraction;
   }
 
   CGFloat growth = [self keyboardMovesSheet] ? 0 : [self keyboardGrowthForCoveredHeight:[self keyboardCoveredHeight]];
   CGFloat grownHeight = firstHeight + [self bottomSafeAreaForHeight:firstHeight] + growth;
-  CGFloat maxHeight = _detentCalculator.maxDetentHeight;
   return fmin(grownHeight, maxHeight + [self bottomSafeAreaForHeight:maxHeight]);
 }
 
@@ -1406,6 +1425,8 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   switch (gesture.state) {
     case UIGestureRecognizerStateBegan:
       _isDragging = YES;
+      _dragStartHeight = self.view.bounds.size.height;
+      _dragStartIndex = index;
       break;
     case UIGestureRecognizerStateChanged:
       // Layout owns the emit while the sheet resizes with the finger (a

@@ -72,8 +72,8 @@ interface TrueSheetContentViewDelegate {
 
   /**
    * How far an absolute footer rises from its layout position to sit above
-   * the keyboard — 0 while it stays put, including while the sheet doesn't
-   * handle the keyboard.
+   * the keyboard, less what it rides down with a dragged sheet — 0 while it
+   * stays put, including while the sheet doesn't handle the keyboard.
    */
   val footerKeyboardShift: Int
 
@@ -293,6 +293,13 @@ class TrueSheetContentView(private val reactContext: ThemedReactContext) : React
     return if (child.measuredHeight > viewportHeight - overlap) overlap else 0
   }
 
+  /**
+   * Re-applies the inset for the footer's current position from the last
+   * layout's measurements, without clamping the scroll position — the
+   * scrollable's resize that follows settles it.
+   */
+  fun updateFooterInset() = applyBottomInset()
+
   // The keyboard covers the safe-area region, so the larger inset wins over a sum
   private fun applyBottomInset() {
     val safeAreaInset = maxOf(baseBottomInset, keyboardBottomInset)
@@ -303,13 +310,13 @@ class TrueSheetContentView(private val reactContext: ThemedReactContext) : React
   // A rising footer covers the scrollable from its top down to whatever the
   // safe-area or keyboard inset already covers. Its top follows the keyboard
   // through one formula, so the total inset stays continuous as the footer
-  // starts to move. It's derived from the keyboard height rather than the
-  // positioned top, which may lag a frame behind. The keyboard inset counts
-  // before scrollableOptions.keyboardOffset, so the offset still lands in the
-  // total. A pinned footer uses its positioned top so overlap follows the
-  // sheet's animation, even before the container reaches its final height,
-  // and adds only the overlap not already covered by the safe-area or
-  // keyboard inset.
+  // starts to move. It's derived from the keyboard height and the sheet's
+  // position rather than the positioned top, which may lag a frame behind.
+  // The keyboard inset counts before scrollableOptions.keyboardOffset, so the
+  // offset still lands in the total. A pinned footer uses its positioned top
+  // so overlap follows the sheet's animation, even before the container
+  // reaches its final height, and adds only the overlap not already covered
+  // by the safe-area or keyboard inset.
   private fun footerInsetAbove(safeAreaInset: Int): Int {
     if (scrollableOptions?.contentInsetAdjustment?.footer == false) return 0
     val footerHeight = delegate?.absoluteFooterHeight ?: 0
