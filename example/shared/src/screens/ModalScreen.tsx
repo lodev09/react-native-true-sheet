@@ -2,7 +2,16 @@ import { useRef, useState, useEffect } from 'react';
 import { Modal, StyleSheet, Text, View } from 'react-native';
 import { TrueSheet, TrueSheetProvider } from '@lodev09/react-native-true-sheet';
 
-import { BLUE, DARK, DARK_GRAY, GAP, LIGHT_GRAY, SPACING } from '../utils';
+import {
+  BLUE,
+  DARK,
+  DARK_GRAY,
+  GAP,
+  HEADER_HEIGHT,
+  LIGHT_GRAY,
+  SPACING,
+  useInputAlignmentRect,
+} from '../utils';
 import { Button, Input, Spacer } from '../components';
 import {
   PromptSheet,
@@ -23,6 +32,10 @@ export const ModalScreen = ({ onNavigateToTest, onDismiss }: ModalScreenProps) =
 
   const basicSheet = useRef<TrueSheet>(null);
   const blankSheet = useRef<TrueSheet>(null);
+
+  const basicButton = useRef<View>(null);
+  const flatlistButton = useRef<View>(null);
+  const inputRect = useInputAlignmentRect();
 
   const [modalVisible, setModalVisible] = useState(false);
   const modalBasicSheet = useRef<TrueSheet>(null);
@@ -49,10 +62,18 @@ export const ModalScreen = ({ onNavigateToTest, onDismiss }: ModalScreenProps) =
         <Button text="Navigate Test" onPress={onNavigateToTest} />
         <Button text="Dismiss Modal" onPress={onDismiss} />
         <Spacer />
-        <Button text="TrueSheet Basic" onPress={() => basicSheet.current?.present()} />
+        <Button
+          ref={basicButton}
+          text="TrueSheet Basic"
+          onPress={() => basicSheet.current?.present()}
+        />
         <Button text="Blank Sheet" onPress={() => blankSheet.current?.present()} />
         <Button text="TrueSheet Prompt" onPress={() => promptSheet.current?.present()} />
-        <Button text="TrueSheet FlatList" onPress={() => flatlistSheet.current?.present()} />
+        <Button
+          ref={flatlistButton}
+          text="TrueSheet FlatList"
+          onPress={() => flatlistSheet.current?.present()}
+        />
         <Spacer />
         <Button text="Open RN Modal" onPress={() => setModalVisible(true)} />
 
@@ -60,10 +81,16 @@ export const ModalScreen = ({ onNavigateToTest, onDismiss }: ModalScreenProps) =
           dimmedDetentIndex={1}
           backgroundStyle={{ backgroundColor: DARK }}
           ref={basicSheet}
+          transitionRef={basicButton}
+          transitionOptions={{ alignmentRect: inputRect(SPACING) }}
         />
         <BlankSheet dimmed={false} ref={blankSheet} />
         <PromptSheet dimmed={false} ref={promptSheet} />
-        <FlatListSheet ref={flatlistSheet} />
+        <FlatListSheet
+          ref={flatlistSheet}
+          transitionRef={flatlistButton}
+          transitionOptions={{ alignmentRect: inputRect(HEADER_HEIGHT) }}
+        />
 
         <Modal
           visible={modalVisible}

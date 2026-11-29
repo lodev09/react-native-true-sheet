@@ -34,7 +34,7 @@ import { TrueSheetProvider } from '@lodev09/react-native-true-sheet';
 import { ReanimatedTrueSheetProvider } from '@lodev09/react-native-true-sheet/reanimated';
 
 import { Button, ButtonGroup, DemoContent, Footer, Header, Spacer, Text } from '../components';
-import { BLUE, DARK, GAP, HEADER_HEIGHT, INPUT_HEIGHT, SPACING } from '../utils';
+import { BLUE, DARK, GAP, HEADER_HEIGHT, SPACING, useInputAlignmentRect } from '../utils';
 
 import {
   BasicSheet,
@@ -105,6 +105,7 @@ const MapScreenInner = ({
 
   const basicButton = useRef<View>(null);
   const flatListButton = useRef<View>(null);
+  const inputRect = useInputAlignmentRect();
 
   const [anchorLeft, setAnchorLeft] = useState(false);
   const [scrollViewLoading, setScrollViewLoading] = useState(false);
@@ -140,10 +141,6 @@ const MapScreenInner = ({
       setScrollViewLoading(false);
     });
   };
-
-  // A full-width input at `y` in a window-wide sheet. Tablet sheets are narrower.
-  const inputRect = (y: number) =>
-    isTablet ? undefined : { x: SPACING, y, width: width - SPACING * 2, height: INPUT_HEIGHT };
 
   const maxContentWidth = anchorLeft ? width * 0.4 : 500;
   const sheetOffset = isTablet ? -(width - maxContentWidth) / 2 + SPACING : 0;
