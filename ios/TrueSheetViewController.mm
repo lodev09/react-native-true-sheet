@@ -690,22 +690,23 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
 // iOS 15 system detents report no heights to place a position between, so the dim
 // follows the selected detent there.
-- (CGFloat)dimIndexForPosition:(CGFloat)position {
+- (CGFloat)dimIndexForInterpolatedIndex:(CGFloat)index {
   if (@available(iOS 16.0, *)) {
-    return [self interpolatedIndexForPosition:position];
+    return index;
   }
   return self.currentDetentIndex;
 }
 
 // Present and dismiss fade the dim over the whole travel below the resting position.
-- (CGFloat)dimAlphaForPosition:(CGFloat)position {
+- (CGFloat)dimAlphaForPosition:(CGFloat)position index:(CGFloat)index {
   if (!_isTransitioning || position <= _transitionRestPosition) {
-    return [self dimAlphaForIndex:[self dimIndexForPosition:position]];
+    return [self dimAlphaForIndex:[self dimIndexForInterpolatedIndex:index]];
   }
 
   CGFloat travel = self.screenHeight - _transitionRestPosition;
   CGFloat progress = travel > 0 ? fmax(0, (self.screenHeight - position) / travel) : 0;
-  return [self dimAlphaForIndex:[self dimIndexForPosition:_transitionRestPosition]] * progress;
+  CGFloat restIndex = [self interpolatedIndexForPosition:_transitionRestPosition];
+  return [self dimAlphaForIndex:[self dimIndexForInterpolatedIndex:restIndex]] * progress;
 }
 
 - (void)setupDimView {
@@ -1658,7 +1659,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
   // A child on top only pushes this sheet back, its detent stays.
   if (!presented) {
-    _dimView.alpha = [self dimAlphaForPosition:position];
+    _dimView.alpha = [self dimAlphaForPosition:position index:state.index];
   }
 
   // Settle (non-realtime) emits are authoritative and bypass the dedupe — a
