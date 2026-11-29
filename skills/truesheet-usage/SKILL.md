@@ -317,6 +317,20 @@ Content mounts on first `present()` by default. If it settles asynchronously (da
 <TrueSheet detents={['auto']} dimBlur="system-ultra-thin-material-dark" dimOpacity={0.4} />
 ```
 
+### Zoom from the button that opens it (iOS 18+)
+
+```tsx
+const buttonRef = useRef<View>(null)
+const sheet = useRef<TrueSheet>(null)
+
+<Pressable ref={buttonRef} onPress={() => sheet.current?.present()} />
+<TrueSheet ref={sheet} transitionRef={buttonRef} detents={['auto', 1]}>
+  {/* ... */}
+</TrueSheet>
+```
+
+`transitionOptions` picks a system transition (`{ type: 'cross-dissolve' }`) or tunes the zoom. Ignored on Android, web, and iOS 17 and below.
+
 ### Resize programmatically
 
 `resize()` takes a **detent index**, not a value:
@@ -367,6 +381,7 @@ await sheet.current?.resize(2) // expands to full (index 2)
 | `placement` / side sheets | System-controlled margins; `'automatic'` vs `'center'` differ on iOS 27+ | `placementOffset` prop | `placementOffset` prop |
 | `presentation` | iOS 17+ (iPad) | N/A | Landscape/tablet |
 | `foldOptions` | iOS 27.1+ foldables (tabletop) | No | No |
+| `transitionRef` / `transitionOptions` | iOS 18+ | No | No |
 | `detached` mode | No | No | Yes |
 | `insetAdjustment` | Yes | Yes | No |
 | `dismissThreshold` | No (system-controlled) | Yes | Yes |

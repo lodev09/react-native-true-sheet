@@ -17,6 +17,7 @@ Every TrueSheet prop with type, default value, and platform support.
 - [Header and Footer](#header-and-footer)
 - [Scrolling](#scrolling)
 - [Layout and positioning](#layout-and-positioning)
+- [Transitions](#transitions)
 - [Initial presentation](#initial-presentation)
 - [Web-specific](#web-specific)
 
@@ -234,6 +235,26 @@ Like any scroll view, a plugged scrollable needs a bounded height for fixed dete
 - `'avoid'`: caps every detent at the hinge. Detents above it collapse onto it, so keep one detent above the hinge.
 - `'snap'`: like `'avoid'`, and moves to `hingeDetentIndex` on fold, back to the previous detent on unfold (unless the user moved it off the hinge).
 - Detents keep their order around `hingeDetentIndex`: lower ones stay below it, higher ones above it.
+
+## Transitions
+
+| Prop | Type | Default | Platforms | Description |
+|------|------|---------|-----------|-------------|
+| `transitionRef` | `RefObject<Component>` | — | 🍎 | View the sheet zooms out of on present and back into on dismiss (iOS 18+). Resolved on each `present()`, so it can mount after the sheet |
+| `transitionOptions` | `TransitionOptions` | — | 🍎 | Tune the zoom or pick a system transition (iOS 18+) |
+
+**`TransitionOptions`:**
+```tsx
+{
+  type?: 'zoom' | 'cross-dissolve' | 'cover-vertical' | 'flip-horizontal'  // default: 'zoom'
+  alignmentRect?: { x: number; y: number; width: number; height: number }  // zoom: frame in the sheet the source lines up with
+  interactiveDismiss?: boolean                                             // zoom: swipe down zooms back (true) or slides (false). default: true
+}
+```
+- `'zoom'` without `transitionRef` uses the default transition. The other types ignore `transitionRef`.
+- `interactiveDismiss: false` doesn't block swipe dismissal — use `dismissible={false}`.
+- The zoom keeps the sheet's own dim: style it with `dimColor`/`dimBlur`.
+- The zoom doesn't move the sheet frame: `onPositionChange` reports the rest position on present and the off-screen position when dismiss starts, nothing in between.
 
 ## Initial presentation
 
