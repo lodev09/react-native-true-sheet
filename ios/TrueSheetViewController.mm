@@ -763,6 +763,12 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 }
 
 - (void)handleDimViewTap {
+  // The dim stays up while the sheet animates out. Dismissing again from here
+  // would dismiss the presenter once this sheet is gone.
+  if (self.isBeingDismissed || !_isPresented) {
+    return;
+  }
+
   if (self.dismissible) {
     [self.presentingViewController dismissViewControllerAnimated:YES completion:nil];
   }
