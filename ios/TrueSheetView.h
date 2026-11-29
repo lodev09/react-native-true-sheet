@@ -30,8 +30,10 @@ typedef void (^TrueSheetCompletionBlock)(BOOL success, NSError *_Nullable error)
 @property (nonatomic, readonly) BOOL isHiddenByNavigation;
 
 // TurboModule methods
+// `transitionHandle` is the React tag of the view the sheet zooms from, or -1.
 - (void)presentAtIndex:(NSInteger)index
               animated:(BOOL)animated
+      transitionHandle:(NSInteger)transitionHandle
             completion:(nullable TrueSheetCompletionBlock)completion;
 
 - (void)dismissAnimated:(BOOL)animated completion:(nullable TrueSheetCompletionBlock)completion;

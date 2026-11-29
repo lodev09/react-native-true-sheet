@@ -1165,13 +1165,14 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
       void (^emit)(void) = ^{
         [self emitChangePositionDelegateWithPosition:self.screenHeight realtime:NO debug:@"preferred transition"];
       };
-      if (coordinator) {
-        [coordinator
-          animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> _Nonnull context) {
-            emit();
-          }
-                          completion:nil];
-      } else {
+      // UIKit can decline an alongside animation once the transition is under way,
+      // e.g. registered on a swipe release
+      BOOL queued = [coordinator
+        animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> _Nonnull context) {
+          emit();
+        }
+                        completion:nil];
+      if (!queued) {
         emit();
       }
     }

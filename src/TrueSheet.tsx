@@ -116,6 +116,7 @@ interface TrueSheetState {
   shouldRenderNativeView: boolean;
   initialPresentReady: boolean;
   scrollableHandle: number | null;
+  // Source tag for an initialDetentIndex present; present() passes its own to native
   transitionHandle: number | null;
 }
 
@@ -213,7 +214,8 @@ export class TrueSheet
   }
 
   private onInitialPresentReady(): void {
-    this.setState({ initialPresentReady: true });
+    // Native presents as soon as initialDetentIndex lands, so the source tag goes with it
+    this.setState({ initialPresentReady: true, transitionHandle: this.resolveTransitionHandle() });
   }
 
   // Resolves after commit (didMount/didUpdate) — the scrollable mounts with the
@@ -233,20 +235,15 @@ export class TrueSheet
   }
 
   // The source usually lives outside the sheet, so its ref can attach after this
-  // component's commit. Resolved on present; settles once the tag is committed.
-  private updateTransitionHandle(): Promise<void> {
+  // component's commit. Resolved when present() is called or the initial present starts.
+  private resolveTransitionHandle(): number | null {
     const source = this.props.transitionRef?.current;
-    const transitionHandle = source
+    return source
       ? findHandle(
           source,
           'TrueSheet: transitionRef could not be resolved to a native view. It may be stale.'
         )
       : null;
-    if (transitionHandle === this.state.transitionHandle) {
-      return Promise.resolve();
-    }
-
-    return new Promise((resolve) => this.setState({ transitionHandle }, resolve));
   }
 
   private validateDetents(): void {
@@ -510,6 +507,8 @@ export class TrueSheet
       return;
     }
 
+    // The source as of this call: its ref may change while the lazy mount commits
+    const transitionHandle = this.resolveTransitionHandle() ?? -1;
     this.isPresenting = true;
 
     // Lazy load: render native view if not already rendered
@@ -540,8 +539,7 @@ export class TrueSheet
       }
     }
 
-    await this.updateTransitionHandle();
-    await TrueSheetModule?.presentByRef(this.handle, index, animated);
+    await TrueSheetModule?.presentByRef(this.handle, index, animated, transitionHandle);
     this.isPresenting = false;
   }
 

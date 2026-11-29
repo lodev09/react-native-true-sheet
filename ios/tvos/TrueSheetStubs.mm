@@ -127,6 +127,7 @@ RCT_EXPORT_MODULE(TrueSheetModule)
 - (void)presentByRef:(double)viewTag
                index:(double)index
             animated:(BOOL)animated
+    transitionHandle:(double)transitionHandle
              resolve:(RCTPromiseResolveBlock)resolve
               reject:(RCTPromiseRejectBlock)reject {
   reject(@"PRESENT_FAILED", @"TrueSheet is not supported on tvOS", nil);
