@@ -34,7 +34,7 @@ import { TrueSheetProvider } from '@lodev09/react-native-true-sheet';
 import { ReanimatedTrueSheetProvider } from '@lodev09/react-native-true-sheet/reanimated';
 
 import { Button, ButtonGroup, DemoContent, Footer, Header, Spacer, Text } from '../components';
-import { BLUE, DARK, GAP, HEADER_HEIGHT, SPACING } from '../utils';
+import { BLUE, DARK, GAP, HEADER_HEIGHT, SPACING, useInputAlignmentRect } from '../utils';
 
 import {
   BasicSheet,
@@ -102,6 +102,10 @@ const MapScreenInner = ({
   const scrollViewSheet = useRef<TrueSheet>(null);
   const flatListSheet = useRef<TrueSheet>(null);
   const gestureSheet = useRef<TrueSheet>(null);
+
+  const basicButton = useRef<View>(null);
+  const flatListButton = useRef<View>(null);
+  const inputRect = useInputAlignmentRect();
 
   const [anchorLeft, setAnchorLeft] = useState(false);
   const [scrollViewLoading, setScrollViewLoading] = useState(false);
@@ -233,6 +237,7 @@ const MapScreenInner = ({
             <Text style={styles.subtitle}>The true native bottom sheet experience.</Text>
           </View>
           <Button
+            ref={basicButton}
             text="TrueSheet View"
             hint="Long press to stress test"
             onPress={() => presentBasicSheet(0)}
@@ -262,7 +267,11 @@ const MapScreenInner = ({
               disabled={scrollViewLoading}
               onPress={presentScrollViewSheet}
             />
-            <Button text="FlatList" onPress={() => flatListSheet.current?.present()} />
+            <Button
+              ref={flatListButton}
+              text="FlatList"
+              onPress={() => flatListSheet.current?.present()}
+            />
           </ButtonGroup>
           <Spacer />
           {showExtraContent && <DemoContent text="Extra content that changes height" />}
@@ -279,12 +288,20 @@ const MapScreenInner = ({
           </ButtonGroup>
           <BasicSheet
             ref={basicSheet}
+            transitionRef={basicButton}
+            // The button turns into the header's input
+            transitionOptions={{ alignmentRect: inputRect(SPACING) }}
             onNavigateToModal={onNavigateToModal}
             onNavigateToTest={onNavigateToTest}
           />
           <PromptSheet ref={promptSheet} />
           <ScrollViewSheet ref={scrollViewSheet} />
-          <FlatListSheet ref={flatListSheet} />
+          <FlatListSheet
+            ref={flatListSheet}
+            transitionRef={flatListButton}
+            // The button turns into the search input below the header
+            transitionOptions={{ alignmentRect: inputRect(HEADER_HEIGHT) }}
+          />
           <GestureSheet ref={gestureSheet} />
         </ScrollView>
       </ReanimatedTrueSheet>

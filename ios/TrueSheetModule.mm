@@ -49,6 +49,7 @@ RCT_EXPORT_MODULE(TrueSheetModule)
 - (void)presentByRef:(double)viewTag
                index:(double)index
             animated:(BOOL)animated
+    transitionHandle:(double)transitionHandle
              resolve:(RCTPromiseResolveBlock)resolve
               reject:(RCTPromiseRejectBlock)reject {
   RCTExecuteOnMainQueue(^{
@@ -61,6 +62,7 @@ RCT_EXPORT_MODULE(TrueSheetModule)
 
     [trueSheetView presentAtIndex:(NSInteger)index
                          animated:animated
+                 transitionHandle:(NSInteger)transitionHandle
                        completion:^(BOOL success, NSError *_Nullable error) {
                          if (success) {
                            resolve(nil);

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 🎉 New features
+
+- **iOS**: Added `transitionRef` and `transitionOptions` (iOS 18+). The sheet zooms out of the view behind `transitionRef` when it presents and back into it when it dismisses. `transitionOptions` lines the zoom up with part of the sheet (`alignmentRect`), or picks a system transition such as `'cross-dissolve'`. ([#1075](https://github.com/lodev09/react-native-true-sheet/pull/1075) by [@yasharAyari](https://github.com/yasharAyari) and [@lodev09](https://github.com/lodev09))
+
 ### 🐛 Bug fixes
 
 - **iOS**: VoiceOver no longer reaches the screen behind a dimmed sheet that has a `footer`. At detents below `dimmedDetentIndex`, where that screen still takes touches, VoiceOver now reaches it, footer or not. ([#1027](https://github.com/lodev09/react-native-true-sheet/pull/1027) by [@rendis](https://github.com/rendis) and [@lodev09](https://github.com/lodev09))
@@ -32,6 +36,7 @@
 
 - Documented the iOS 26+ floating sheet layout: iPhone sheets float with side and bottom margins below the full detent, and `UIDesignRequiresCompatibility` is the only opt-out. Added to the troubleshooting page, the Liquid Glass guide, and the `truesheet-usage` skill. ([#1035](https://github.com/lodev09/react-native-true-sheet/pull/1035) by [@lodev09](https://github.com/lodev09))
 - Documented that keyboard handling on Android needs `adjustResize`: with `adjustPan`, focusing an input low in the sheet can push its top off-screen and leave a gap above the keyboard. Added to the Keyboard guide with a workaround for apps that need `adjustPan`, the troubleshooting page, and the `truesheet-usage` skill. ([#1046](https://github.com/lodev09/react-native-true-sheet/pull/1046) by [@lodev09](https://github.com/lodev09))
+- Added a Transitions guide, and the `truesheet-usage` skill now covers `transitionRef` and `transitionOptions`. ([#1075](https://github.com/lodev09/react-native-true-sheet/pull/1075) by [@lodev09](https://github.com/lodev09))
 
 ## 4.1.2
 

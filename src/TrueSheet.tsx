@@ -99,10 +99,25 @@ const stopResponderNegotiation = (event: GestureResponderEvent) => {
   return false;
 };
 
+// findNodeHandle throws on a stale ref (e.g. a wrapper that never clears it on
+// unmount) or a handle with no native view. Treat it as no view instead of crashing.
+const findHandle = (node: unknown, warning: string): number | null => {
+  try {
+    return findNodeHandle(node as Parameters<typeof findNodeHandle>[0]);
+  } catch (error) {
+    if (__DEV__) {
+      console.warn(warning, error);
+    }
+    return null;
+  }
+};
+
 interface TrueSheetState {
   shouldRenderNativeView: boolean;
   initialPresentReady: boolean;
   scrollableHandle: number | null;
+  // Source tag for an initialDetentIndex present; present() passes its own to native
+  transitionHandle: number | null;
 }
 
 // Gates auto-present (initialDetentIndex) by one commit. Rendered last in the
@@ -175,6 +190,7 @@ export class TrueSheet
       shouldRenderNativeView: shouldRenderImmediately,
       initialPresentReady: false,
       scrollableHandle: null,
+      transitionHandle: null,
     };
 
     this.onMount = this.onMount.bind(this);
@@ -198,35 +214,36 @@ export class TrueSheet
   }
 
   private onInitialPresentReady(): void {
-    this.setState({ initialPresentReady: true });
+    // Native presents as soon as initialDetentIndex lands, so the source tag goes with it
+    this.setState({ initialPresentReady: true, transitionHandle: this.resolveTransitionHandle() });
   }
 
   // Resolves after commit (didMount/didUpdate) — the scrollable mounts with the
   // sheet content, so its ref is only populated once the native tree renders.
   private updateScrollableHandle(): void {
     const { scrollableRef } = this.props;
-    let scrollableHandle: number | null = null;
-    if (scrollableRef?.current) {
-      try {
-        scrollableHandle = findNodeHandle(
-          resolveScrollable(scrollableRef.current) as Parameters<typeof findNodeHandle>[0]
-        );
-      } catch (error) {
-        // findNodeHandle throws on a stale ref (e.g. a wrapper that never clears
-        // it on unmount) or a handle with no usable scroll accessor. Treat it as
-        // no scrollable instead of crashing.
-        if (__DEV__) {
-          console.warn(
-            'TrueSheet: scrollableRef could not be resolved to a native view. It may be stale or expose no scroll node.',
-            error
-          );
-        }
-      }
-    }
+    const scrollableHandle = scrollableRef?.current
+      ? findHandle(
+          resolveScrollable(scrollableRef.current),
+          'TrueSheet: scrollableRef could not be resolved to a native view. It may be stale or expose no scroll node.'
+        )
+      : null;
 
     if (scrollableHandle !== this.state.scrollableHandle) {
       this.setState({ scrollableHandle });
     }
+  }
+
+  // The source usually lives outside the sheet, so its ref can attach after this
+  // component's commit. Resolved when present() is called or the initial present starts.
+  private resolveTransitionHandle(): number | null {
+    const source = this.props.transitionRef?.current;
+    return source
+      ? findHandle(
+          source,
+          'TrueSheet: transitionRef could not be resolved to a native view. It may be stale.'
+        )
+      : null;
   }
 
   private validateDetents(): void {
@@ -490,6 +507,8 @@ export class TrueSheet
       return;
     }
 
+    // The source as of this call: its ref may change while the lazy mount commits
+    const transitionHandle = this.resolveTransitionHandle() ?? -1;
     this.isPresenting = true;
 
     // Lazy load: render native view if not already rendered
@@ -520,7 +539,7 @@ export class TrueSheet
       }
     }
 
-    await TrueSheetModule?.presentByRef(this.handle, index, animated);
+    await TrueSheetModule?.presentByRef(this.handle, index, animated, transitionHandle);
     this.isPresenting = false;
   }
 
@@ -654,6 +673,7 @@ export class TrueSheet
       placementOffset,
       scrollableOptions,
       footerOptions,
+      transitionOptions,
       presentation = 'page',
       children,
       style,
@@ -668,6 +688,7 @@ export class TrueSheet
     delete rest.lazy;
     delete rest.name;
     delete rest.scrollableRef;
+    delete rest.transitionRef;
     delete rest.onBackPress;
     delete rest.detached;
     delete rest.detachedOffset;
@@ -770,6 +791,12 @@ export class TrueSheet
         placement={placement}
         placementOffset={placementOffset}
         scrollableHandle={this.state.scrollableHandle ?? -1}
+        transitionHandle={this.state.transitionHandle ?? -1}
+        transitionOptions={{
+          transitionType: transitionOptions?.type,
+          alignmentRect: transitionOptions?.alignmentRect,
+          interactiveDismiss: transitionOptions?.interactiveDismiss,
+        }}
         scrollableOptions={scrollableOptions}
         headerOptions={headerOptions}
         footerOptions={{

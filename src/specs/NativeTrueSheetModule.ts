@@ -14,10 +14,16 @@ interface Spec extends TurboModule {
    * @param viewTag - Native view tag of the sheet component
    * @param index - Detent index to present at
    * @param animated - Whether to animate the presentation
+   * @param transitionHandle - Native view tag the sheet zooms from (see `transitionRef`), or -1
    * @returns Promise that resolves when sheet is fully presented
    * @throws PRESENT_FAILED if presentation fails
    */
-  presentByRef(viewTag: number, index: number, animated: boolean): Promise<void>;
+  presentByRef(
+    viewTag: number,
+    index: number,
+    animated: boolean,
+    transitionHandle: number
+  ): Promise<void>;
 
   /**
    * Dismiss a sheet and all sheets presented on top of it
