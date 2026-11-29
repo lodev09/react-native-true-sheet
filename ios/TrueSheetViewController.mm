@@ -458,6 +458,20 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   return CGRectGetMaxY(view.bounds) - [view convertPoint:keyboardTop fromView:window].y;
 }
 
+// UIKit adds the bottom inset to the resolved detents and grows them for the
+// keyboard on top, up to the maximum.
+- (CGFloat)keyboardFirstDetentHeight {
+  CGFloat firstHeight = [_detentCalculator.resolvedDetentHeights.firstObject doubleValue];
+  if (firstHeight <= 0) {
+    return 0;
+  }
+
+  CGFloat growth = [self keyboardMovesSheet] ? 0 : [self keyboardGrowthForCoveredHeight:[self keyboardCoveredHeight]];
+  CGFloat grownHeight = firstHeight + [self bottomSafeAreaForHeight:firstHeight] + growth;
+  CGFloat maxHeight = _detentCalculator.maxDetentHeight;
+  return fmin(grownHeight, maxHeight + [self bottomSafeAreaForHeight:maxHeight]);
+}
+
 // The footer's overlap with the keyboard changes the auto detent, including
 // keyboard height changes while already visible. A footer behind the keyboard
 // re-resolves alongside the keyboard animation. A rising one only refreshes

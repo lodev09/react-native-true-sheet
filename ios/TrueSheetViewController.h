@@ -130,6 +130,13 @@ NS_ASSUME_NONNULL_BEGIN
  */
 @property (nonatomic, assign) CGFloat minimizedKeyboardOverlap;
 
+/**
+ * Height of the first detent once UIKit grows it for the keyboard. Dragged
+ * below it, UIKit keeps shrinking the sheet down to the keyboard-free first
+ * detent before moving it.
+ */
+@property (nonatomic, readonly) CGFloat keyboardFirstDetentHeight;
+
 @property (nonatomic, readonly) BOOL isStackedBehindChild;
 @property (nonatomic, weak, nullable) UIView *accessibilityContentView;
 

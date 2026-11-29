@@ -221,6 +221,11 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
   // Sheet top when a keyboard-floor drag was released; -1 once the settle target is known
   private var keyboardSettleStartTop = -1
+
+  // The absolute footer was riding the sheet below its keyboard-lifted first
+  // detent when the keyboard started hiding (see positionFooter)
+  private var footerRidesKeyboardOut = false
+
   private var focusedViewBeforeBlur: View? = null
 
   // Promises
@@ -1475,12 +1480,31 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     val footerHeight = footerView.height
     val sheetHeight = sheet.height
 
+    // A footer riding when the keyboard started hiding keeps riding as it
+    // lowers; a pinned one stays above it, down to the floor
+    val isKeyboardHiding = keyboardInset == 0 && currentKeyboardInset > 0
+    val ridesKeyboardOut = isKeyboardHiding && footerRidesKeyboardOut
+
     // Pinned to the screen bottom (above the keyboard) while the sheet sits at
-    // or above its lowest stop; dragged past it the footer rides down with the
-    // sheet instead, like iOS. A resize settle always pins — the sheet may be
+    // or above its first detent; dragged past it the footer rides down with the
+    // sheet instead, like iOS. A resize settle pins too — the sheet may be
     // animating up from below a stop that just grew
-    val anchorTop = if (pendingDetentIndex >= 0) sheet.top else minOf(sheet.top, detentCalculator.getLowestSheetTop())
-    val footerY = (sheetHeight - anchorTop - footerHeight - keyboardShift).toFloat()
+    fun anchorTop(keyboardHeight: Int) =
+      if (pendingDetentIndex >= 0 && !ridesKeyboardOut) {
+        sheet.top
+      } else {
+        minOf(sheet.top, detentCalculator.getFirstSheetTop(keyboardHeight))
+      }
+
+    // With the keyboard up the ride starts at the keyboard-lifted first detent,
+    // not the keyboard-free floor, which would hold the footer above the keyboard
+    // while the sheet drags down to it. It stops at its keyboard-free resting
+    // spot, behind the keyboard — riding past it, its inset (tucked under the
+    // keyboard) would rise back up once the keyboard hides.
+    val liftHeight = if (isKeyboardHiding && !ridesKeyboardOut) 0 else currentKeyboardInset
+    val keyboardY = sheetHeight - anchorTop(liftHeight) - footerHeight - keyboardShift
+    val restingY = sheetHeight - anchorTop(0) - footerHeight
+    val footerY = minOf(keyboardY, restingY).toFloat()
 
     // Clamp to prevent footer going above safe area
     val maxAllowedY = (sheetHeight - topInset - footerHeight).toFloat()
@@ -1549,6 +1573,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
         override fun keyboardWillHide() {
           if (!isHandlingKeyboard) return
+          footerRidesKeyboardOut = sheetView?.let { it.top > detentCalculator.getFirstSheetTop(currentKeyboardInset) } == true
           // Mid-drag (the drag itself dismissed the keyboard) the release decides
           // the detent and a reconfigure would kill the gesture — the floor stops
           // stay put until the settle flushes the pending reconfigure
