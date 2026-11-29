@@ -53,7 +53,7 @@ type HeaderOptionsType = Readonly<{
 type TransitionOptionsType = Readonly<{
   // Named uniquely so codegen doesn't emit a generic TrueSheetViewType enum
   transitionType?: CodegenTypes.WithDefault<
-    'zoom' | 'cross-dissolve' | 'cover-vertical' | 'flip-horizontal' | 'partial-curl',
+    'zoom' | 'cross-dissolve' | 'cover-vertical' | 'flip-horizontal',
     'zoom'
   >;
   alignmentRect?: Readonly<{

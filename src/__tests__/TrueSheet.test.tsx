@@ -614,6 +614,103 @@ describe('TrueSheet', () => {
     });
   });
 
+  describe('transitionRef', () => {
+    // findNodeHandle passes a number through, standing in for a native tag
+    const refTo = (tag: unknown) =>
+      ({ current: tag }) as unknown as TrueSheetProps['transitionRef'];
+
+    // present() waits on a setState callback, which act holds until its scope
+    // ends, so start it in one scope and await it in the next
+    const present = async (sheet: TrueSheet) => {
+      let presenting!: Promise<void>;
+      await act(async () => {
+        presenting = sheet.present();
+        sheet['onMount']({} as MountEvent);
+      });
+      await act(async () => {
+        await presenting;
+      });
+    };
+
+    const presentWith = async (props: Partial<TrueSheetProps>) => {
+      jest.mocked(TrueSheetModule!.presentByRef).mockClear();
+      const sheetRef = createRef<TrueSheet>();
+      const screen = render(<TrueSheet ref={sheetRef} testID="transition-host" {...props} />);
+      let handleAtPresent: number | undefined;
+      jest.mocked(TrueSheetModule!.presentByRef).mockImplementationOnce(async () => {
+        handleAtPresent = screen.getByTestId('transition-host').props.transitionHandle;
+      });
+
+      await present(sheetRef.current!);
+
+      expect(TrueSheetModule?.presentByRef).toHaveBeenCalledTimes(1);
+      return handleAtPresent;
+    };
+
+    it('sends the source tag to native before presenting', async () => {
+      expect(await presentWith({ transitionRef: refTo(7) })).toBe(7);
+    });
+
+    it('resolves a source ref that attached after the sheet mounted', async () => {
+      const transitionRef = refTo(null);
+      jest.mocked(TrueSheetModule!.presentByRef).mockClear();
+      const sheetRef = createRef<TrueSheet>();
+      const screen = render(
+        <TrueSheet ref={sheetRef} testID="transition-host" transitionRef={transitionRef} />
+      );
+      (transitionRef as { current: unknown }).current = 9;
+
+      await present(sheetRef.current!);
+
+      expect(screen.getByTestId('transition-host').props.transitionHandle).toBe(9);
+    });
+
+    it('passes no handle without a source', async () => {
+      expect(await presentWith({})).toBe(-1);
+    });
+
+    it('warns and still presents with a stale source ref', async () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      // A wrapper that never clears its ref on unmount
+      const stale: { current: FlatList<number> | null } = { current: null };
+      render(
+        <FlatList
+          ref={(instance) => {
+            if (instance) stale.current = instance;
+          }}
+          data={[] as number[]}
+          renderItem={() => null}
+        />
+      ).unmount();
+
+      expect(await presentWith({ transitionRef: stale })).toBe(-1);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('transitionRef could not be resolved'),
+        expect.any(Error)
+      );
+      warn.mockRestore();
+    });
+
+    it('maps transitionOptions to the native props', () => {
+      const { getByTestId } = render(
+        <TrueSheet
+          testID="transition-options"
+          initialDetentIndex={0}
+          transitionOptions={{
+            type: 'cross-dissolve',
+            alignmentRect: { x: 1, y: 2, width: 3, height: 4 },
+            interactiveDismiss: false,
+          }}
+        />
+      );
+      expect(getByTestId('transition-options').props.transitionOptions).toEqual({
+        transitionType: 'cross-dissolve',
+        alignmentRect: { x: 1, y: 2, width: 3, height: 4 },
+        interactiveDismiss: false,
+      });
+    });
+  });
+
   describe('scrollableRef', () => {
     let warn: jest.SpyInstance;
     beforeEach(() => {

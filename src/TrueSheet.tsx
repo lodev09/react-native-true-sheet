@@ -99,6 +99,19 @@ const stopResponderNegotiation = (event: GestureResponderEvent) => {
   return false;
 };
 
+// findNodeHandle throws on a stale ref (e.g. a wrapper that never clears it on
+// unmount) or a handle with no native view. Treat it as no view instead of crashing.
+const findHandle = (node: unknown, warning: string): number | null => {
+  try {
+    return findNodeHandle(node as Parameters<typeof findNodeHandle>[0]);
+  } catch (error) {
+    if (__DEV__) {
+      console.warn(warning, error);
+    }
+    return null;
+  }
+};
+
 interface TrueSheetState {
   shouldRenderNativeView: boolean;
   initialPresentReady: boolean;
@@ -207,24 +220,12 @@ export class TrueSheet
   // sheet content, so its ref is only populated once the native tree renders.
   private updateScrollableHandle(): void {
     const { scrollableRef } = this.props;
-    let scrollableHandle: number | null = null;
-    if (scrollableRef?.current) {
-      try {
-        scrollableHandle = findNodeHandle(
-          resolveScrollable(scrollableRef.current) as Parameters<typeof findNodeHandle>[0]
-        );
-      } catch (error) {
-        // findNodeHandle throws on a stale ref (e.g. a wrapper that never clears
-        // it on unmount) or a handle with no usable scroll accessor. Treat it as
-        // no scrollable instead of crashing.
-        if (__DEV__) {
-          console.warn(
-            'TrueSheet: scrollableRef could not be resolved to a native view. It may be stale or expose no scroll node.',
-            error
-          );
-        }
-      }
-    }
+    const scrollableHandle = scrollableRef?.current
+      ? findHandle(
+          resolveScrollable(scrollableRef.current),
+          'TrueSheet: scrollableRef could not be resolved to a native view. It may be stale or expose no scroll node.'
+        )
+      : null;
 
     if (scrollableHandle !== this.state.scrollableHandle) {
       this.setState({ scrollableHandle });
@@ -236,7 +237,10 @@ export class TrueSheet
   private updateTransitionHandle(): Promise<void> {
     const source = this.props.transitionRef?.current;
     const transitionHandle = source
-      ? findNodeHandle(source as Parameters<typeof findNodeHandle>[0])
+      ? findHandle(
+          source,
+          'TrueSheet: transitionRef could not be resolved to a native view. It may be stale.'
+        )
       : null;
     if (transitionHandle === this.state.transitionHandle) {
       return Promise.resolve();

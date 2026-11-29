@@ -1157,7 +1157,34 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
     if (!self.presentingViewController.isBeingDismissed) {
       [firstResponder becomeFirstResponder];
     }
+
+    // A preferred transition (zoom, dissolve, ...) leaves the sheet's frame in place,
+    // so the transition tracker sees no movement. Report the dismissed position now.
+    if (self.hasPreferredTransition) {
+      id<UIViewControllerTransitionCoordinator> coordinator = self.transitionCoordinator;
+      void (^emit)(void) = ^{
+        [self emitChangePositionDelegateWithPosition:self.screenHeight realtime:NO debug:@"preferred transition"];
+      };
+      if (coordinator) {
+        [coordinator
+          animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> _Nonnull context) {
+            emit();
+          }
+                          completion:nil];
+      } else {
+        emit();
+      }
+    }
   }
+}
+
+- (BOOL)hasPreferredTransition {
+#if RNTS_IPHONE_OS_VERSION_AVAILABLE(18_0)
+  if (@available(iOS 18.0, *)) {
+    return self.preferredTransition != nil;
+  }
+#endif
+  return NO;
 }
 
 - (void)emitDidDismissEvents {
@@ -1516,6 +1543,11 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 }
 
 - (void)handleTransitionTick {
+  // Reported up front in emitWillDismissEvents; the frame doesn't move.
+  if (self.isBeingDismissed && self.hasPreferredTransition) {
+    return;
+  }
+
   // Also covers the interactive dismiss phase (finger down) — layout passes
   // are skipped while transitioning, so the tick owns position there too.
   CGFloat position = self.livePosition;

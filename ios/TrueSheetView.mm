@@ -773,8 +773,6 @@ static void TrueSheetRunAfterTransition(UIViewController *controller, dispatch_b
       return [UIViewControllerTransition coverVerticalTransition];
     case TrueSheetViewTransitionType::FlipHorizontal:
       return [UIViewControllerTransition flipHorizontalTransition];
-    case TrueSheetViewTransitionType::PartialCurl:
-      return [UIViewControllerTransition partialCurlTransition];
     case TrueSheetViewTransitionType::Zoom:
       break;
   }
@@ -799,10 +797,19 @@ static void TrueSheetRunAfterTransition(UIViewController *controller, dispatch_b
     };
   }
 
+  NSInteger handle = _transitionHandle;
   __weak UIView *weakSourceView = sourceView;
   return [UIViewControllerTransition zoomWithOptions:options
                                   sourceViewProvider:^UIView *(UIZoomTransitionSourceViewProviderContext *context) {
-                                    return weakSourceView;
+                                    // Zooming inserts a view next to the source. Skip a source that is
+                                    // leaving with its sheet (e.g. dismissAll) or was recycled, so React
+                                    // can't unmount its siblings while that view shifts their indices.
+                                    UIView *view = weakSourceView;
+                                    if (!view.window || view.tag != handle ||
+                                        context.sourceViewController.isBeingDismissed) {
+                                      return nil;
+                                    }
+                                    return view;
                                   }];
 }
 #endif

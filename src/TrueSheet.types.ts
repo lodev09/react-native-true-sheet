@@ -300,12 +300,12 @@ export interface TransitionOptions {
    *
    * - `'zoom'`: Zooms out of `transitionRef`, and back into it on dismiss.
    *   Uses the default transition when `transitionRef` is not set.
-   * - `'cross-dissolve'`, `'cover-vertical'`, `'flip-horizontal'`, `'partial-curl'`:
+   * - `'cross-dissolve'`, `'cover-vertical'`, `'flip-horizontal'`:
    *   The system transitions. They don't use `transitionRef`.
    *
    * @default 'zoom'
    */
-  type?: 'zoom' | 'cross-dissolve' | 'cover-vertical' | 'flip-horizontal' | 'partial-curl';
+  type?: 'zoom' | 'cross-dissolve' | 'cover-vertical' | 'flip-horizontal';
 
   /**
    * Zoom only. The frame in the sheet, in points from its top-left corner, that the
