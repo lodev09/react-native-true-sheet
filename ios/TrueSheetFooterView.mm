@@ -244,11 +244,19 @@ using namespace facebook::react;
   CGFloat footerBottom = self.center.y + self.bounds.size.height / 2;
   CGPoint keyboardTopInWindow = CGPointMake(CGRectGetMidX(window.bounds), CGRectGetMaxY(window.bounds) - height);
   CGFloat keyboardTop = [self.superview convertPoint:keyboardTopInWindow fromView:window].y;
-  CGFloat keyboardOffset = self.keyboardObserver.viewController.footerKeyboardOffset;
+  TrueSheetViewController *controller = self.keyboardObserver.viewController;
+  // Dragged below its keyboard-grown first detent, UIKit keeps shrinking the
+  // sheet down to the keyboard-free one before moving it. Ride down with the
+  // sheet then, like below the first detent without a keyboard, instead of
+  // holding above the keyboard. Not while the keyboard animates — the sheet
+  // grows for it then.
+  CGFloat shrink = self.keyboardObserver.remainingAnimationDuration > 0
+                     ? 0
+                     : MAX(0, controller.keyboardFirstDetentHeight - self.superview.bounds.size.height);
   // Snap to the layout's pixel grid — a scaled sheet places the keyboard edge a
   // fraction of a pixel off, and a footer risen that sliver over content ending
   // at its top makes UIKit draw the bottom scroll edge effect.
-  return MAX(0, RCTRoundPixelValue(footerBottom - keyboardTop + keyboardOffset));
+  return MAX(0, RCTRoundPixelValue(footerBottom - keyboardTop + controller.footerKeyboardOffset - shrink));
 }
 
 // Yoga owns the footer's frame (pinned to the container's bottom edge), so the

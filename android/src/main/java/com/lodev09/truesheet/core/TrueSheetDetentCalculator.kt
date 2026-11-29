@@ -120,7 +120,10 @@ class TrueSheetDetentCalculator(private val reactContext: ThemedReactContext) {
    * Calculate the height in pixels for a given detent value.
    * @param detent The detent value: -1.0 for content-fit, -2.0 for peek, or 0.0-1.0 for screen fraction
    */
-  fun getDetentHeight(detent: Double, includeKeyboard: Boolean = true): Int {
+  fun getDetentHeight(detent: Double, includeKeyboard: Boolean = true): Int =
+    getDetentHeight(detent, keyboardHeight = if (includeKeyboard) keyboardInset else 0)
+
+  private fun getDetentHeight(detent: Double, keyboardHeight: Int): Int {
     val baseHeight = if (detent == -1.0) {
       autoDetentHeight + autoDetentBottomInset
     } else if (detent == -2.0) {
@@ -132,7 +135,6 @@ class TrueSheetDetentCalculator(private val reactContext: ThemedReactContext) {
       (detent * screenHeight).toInt() + contentBottomInset
     }
 
-    val keyboardHeight = if (includeKeyboard) keyboardInset else 0
     // The keyboard covers part of a footer counted in the auto height: a
     // footer behind it (pinned or relative) down to its part above the
     // keyboard, a rising footer only its inset, which rides below the
@@ -183,28 +185,35 @@ class TrueSheetDetentCalculator(private val reactContext: ThemedReactContext) {
     // With a keyboard floor only the last detent stays keyboard-shifted — it's
     // the keyboard-expanded resting position; the stops below it are keyboard-free
     val isKeyboardFreeStop = hasKeyboardFloor && index != detents.size - 1
-    return getSheetTop(detents[index], includeKeyboard = !isKeyboardFreeStop)
+    return getSheetTop(detents[index], keyboardHeight = if (isKeyboardFreeStop) 0 else keyboardInset)
   }
 
   /**
    * Top of the lowest stop the sheet can rest at: the keyboard floor while it's
    * active, else the first detent.
    */
-  fun getLowestSheetTop(): Int = if (hasKeyboardFloor) getSheetTop(detents[0], includeKeyboard = false) else getSheetTopForDetentIndex(0)
+  fun getLowestSheetTop(): Int = if (hasKeyboardFloor) getSheetTop(detents[0], keyboardHeight = 0) else getSheetTopForDetentIndex(0)
+
+  /**
+   * Top of the first detent lifted by [keyboardHeight] — the lowest stop as if
+   * every detent were keyboard-shifted. Takes the animating height so it
+   * follows the keyboard in and out.
+   */
+  fun getFirstSheetTop(keyboardHeight: Int): Int = getSheetTop(detents[0], keyboardHeight)
 
   /**
    * Top of the half stop while the keyboard floor is active: the keyboard-free
    * second detent, or the floor itself for a single detent.
    */
-  fun getKeyboardHalfStopTop(): Int = getSheetTop(detents[minOf(1, detents.size - 1)], includeKeyboard = false)
+  fun getKeyboardHalfStopTop(): Int = getSheetTop(detents[minOf(1, detents.size - 1)], keyboardHeight = 0)
 
   // Clamp to the space the sheet can actually occupy — matching
   // setupSheetDetents. A keyboard-inflated detent height can exceed it,
   // placing the expected top above the screen while the real sheet stops
   // at the top inset.
-  private fun getSheetTop(detent: Double, includeKeyboard: Boolean = true): Int {
+  private fun getSheetTop(detent: Double, keyboardHeight: Int): Int {
     val maxAvailableHeight = coordinatorHeight - topInset
-    return coordinatorHeight - minOf(getDetentHeight(detent, includeKeyboard), maxAvailableHeight)
+    return coordinatorHeight - minOf(getDetentHeight(detent, keyboardHeight), maxAvailableHeight)
   }
 
   /**
