@@ -1,5 +1,6 @@
 import { createRef, useEffect } from 'react';
 import { act, render } from '@testing-library/react-native';
+import { PixelRatio } from 'react-native';
 import { TrueSheet } from '../TrueSheet.web';
 import { TrueSheetProvider, useTrueSheet } from '../TrueSheetProvider.web';
 import type { SheetDetent, TrueSheetMethods, TrueSheetStaticMethods } from '../TrueSheet.types';
@@ -72,6 +73,24 @@ function setup(initialDetentIndex = 0) {
     });
   return { ...result, props, ref, color, move };
 }
+
+describe('web detent position', () => {
+  it('reports a fractional detent where the drawer settles, on a device pixel', () => {
+    const scale = jest.spyOn(PixelRatio, 'get').mockReturnValue(3);
+    try {
+      const onDidPresent = jest.fn();
+      render(
+        <TrueSheet detents={[0.4005, 1]} initialDetentIndex={0} onDidPresent={onDidPresent} />,
+        { createNodeMock: () => new MockElement() }
+      );
+      act(() => jest.runOnlyPendingTimers());
+      // 0.4005 of 1000 is 400.5 visible: 1798.5 device pixels down, settled at 1798 like the drawer
+      expect(onDidPresent.mock.calls[0]![0].nativeEvent.position).toBe(1798 / 3);
+    } finally {
+      scale.mockRestore();
+    }
+  });
+});
 
 describe('web initial presentation', () => {
   it('applies initialDetentAnimated only to auto-presentation', () => {

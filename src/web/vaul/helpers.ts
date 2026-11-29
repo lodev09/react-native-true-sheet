@@ -1,3 +1,4 @@
+import { PixelRatio } from 'react-native';
 import type { AnyFunction, DrawerDirection } from './types';
 
 interface Style {
@@ -84,6 +85,20 @@ export const getSnapPointTransform = (direction: DrawerDirection) =>
   isVertical(direction)
     ? 'translate3d(0, var(--snap-point-height), 0)'
     : 'translate3d(var(--snap-point-height), 0, 0)';
+
+// Whole device pixels: Safari draws a fractional offset between two, blurring the text even
+// without `will-change`. Rounded toward the larger visible sheet so a content-fit sheet keeps all
+// of its content; the 0.01 absorbs float error (e.g. 285.99999999) that would drop a whole pixel.
+export function roundSnapPointOffset(offset: number, direction: DrawerDirection): number {
+  const ratio = PixelRatio.get();
+  return direction === 'bottom' || direction === 'right'
+    ? Math.floor(offset * ratio + 0.01) / ratio
+    : Math.ceil(offset * ratio - 0.01) / ratio;
+}
+
+export function getSnapPointPixelOffset(offset: number, direction: DrawerDirection): string {
+  return `${roundSnapPointOffset(offset, direction)}px`;
+}
 
 export function getTranslate(element: HTMLElement, direction: DrawerDirection): number | null {
   if (!element) {

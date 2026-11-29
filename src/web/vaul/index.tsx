@@ -22,6 +22,7 @@ import {
 } from './constants';
 import {
   dampenValue,
+  getSnapPointPixelOffset,
   getSnapPointTransform,
   getTranslate,
   isVertical,
@@ -1324,8 +1325,10 @@ export const Content = React.forwardRef<HTMLDivElement, ContentProps>(
         state.rafId = state.movingCount > 0 ? window.requestAnimationFrame(tick) : null;
       };
 
+      // Release the compositing hint at rest so the browser can rasterize text at its final position.
       state.start = () => {
         state.movingCount += 1;
+        drawer.style.willChange = 'transform';
         if (state.rafId === null) {
           state.rafId = window.requestAnimationFrame(tick);
         }
@@ -1333,8 +1336,11 @@ export const Content = React.forwardRef<HTMLDivElement, ContentProps>(
 
       state.stop = () => {
         state.movingCount = Math.max(0, state.movingCount - 1);
-        // RAF loop will exit on its next tick; emit the settled position now.
-        if (state.movingCount === 0) emit();
+        if (state.movingCount === 0) {
+          drawer.style.willChange = '';
+          // RAF loop will exit on its next tick; emit the settled position now.
+          emit();
+        }
       };
 
       const wrapper = drawer.closest<HTMLElement>('[data-vaul-detached-wrapper]');
@@ -1476,7 +1482,7 @@ export const Content = React.forwardRef<HTMLDivElement, ContentProps>(
     const isHydrated = useIsHydrated();
     const [initialSnapPointOffset] = React.useState(() =>
       isHydrated
-        ? `${snapPointsOffset?.[activeSnapPointIndex ?? 0] ?? 0}px`
+        ? getSnapPointPixelOffset(snapPointsOffset?.[activeSnapPointIndex ?? 0] ?? 0, direction)
         : getSnapPointCssOffsetAt(activeSnapPointIndex ?? 0)
     );
     const contentNode = (

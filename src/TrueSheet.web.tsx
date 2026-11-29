@@ -73,6 +73,7 @@ import { observeSheetLayout } from './web/layout';
 import { resolveScrollable } from './scrollable';
 import { Drawer } from './web/vaul';
 import { DEFAULT_PEEK_HEIGHT, DRAG_CLASS, TRANSITIONS } from './web/vaul/constants';
+import { roundSnapPointOffset } from './web/vaul/helpers';
 
 // Resolves the user's `scrollableRef` to its scrollable DOM element. The
 // node's first child is the content container.
@@ -709,7 +710,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
           : d === 'peek'
             ? Math.min(livePeekHeight, ceiling)
             : autoHeight;
-      positions.push(effectiveH - h);
+      positions.push(roundSnapPointOffset(effectiveH - h, 'bottom'));
       values.push(effectiveH > 0 ? h / effectiveH : 0);
     }
     return { windowH, effectiveH, ceiling, positions, values };

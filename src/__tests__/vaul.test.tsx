@@ -1,4 +1,5 @@
 import { act, render, renderHook } from '@testing-library/react-native';
+import { PixelRatio } from 'react-native';
 import { Drawer } from '../web/vaul';
 import { useSnapPoints } from '../web/vaul/use-snap-points';
 import type { KeyboardViewport } from '../web/vaul/types';
@@ -171,6 +172,102 @@ describe('keyboard viewport', () => {
 
     rerender({ ...props, keyboardViewport: { top: 100, height: 600, layoutHeight: 1000 } });
     expect(result.current.snapPointsOffset).toEqual([200, 0, 300]);
+  });
+});
+
+describe('device pixel offsets', () => {
+  let scale: jest.SpyInstance;
+  beforeEach(() => {
+    scale = jest.spyOn(PixelRatio, 'get').mockReturnValue(3);
+  });
+  afterEach(() => scale.mockRestore());
+
+  // 0.5005 of 1000: 500.5 visible at an offset of ±499.5, 1498.5 device pixels
+  it.each([
+    { direction: 'bottom', expected: 1498 / 3 },
+    { direction: 'top', expected: -1498 / 3 },
+  ] as const)(
+    'settles a fractional detent on a device pixel without shrinking the sheet ($direction)',
+    ({ direction, expected }) => {
+      const drawer = new MockElement();
+      const snapPoint = 0.5005;
+      const result = render(
+        <Drawer.Root
+          open
+          direction={direction}
+          snapPoints={[snapPoint, 1]}
+          activeSnapPoint={snapPoint}
+          fadeFromIndex={0}
+        >
+          <Drawer.Content />
+        </Drawer.Root>,
+        {
+          createNodeMock: ({ props }) =>
+            'data-vaul-drawer' in (props as object) ? drawer : new MockElement(),
+        }
+      );
+      const content = result.UNSAFE_root.findByProps({ 'data-vaul-drawer': '' });
+      expect(content.props.style['--snap-point-height']).toBe(`${expected}px`);
+      expect(drawer.style['--snap-point-height']).toBe(`${expected}px`);
+    }
+  );
+
+  it('keeps an offset already on a device pixel through float error', () => {
+    const drawer = new MockElement();
+    renderHook(() =>
+      useSnapPoints({
+        drawerRef: { current: drawer as unknown as HTMLDivElement },
+        overlayRef: { current: null },
+        snapPoints: ['auto'],
+        activeSnapPointProp: 'auto',
+        onSnapPointChange: jest.fn(),
+        isOpen: true,
+        contentHeight: 300,
+        keyboardViewport: { top: 0, height: 1402 / 3, layoutHeight: 1000 },
+      })
+    );
+    // (1402 / 3 - 300) * 3 is 501.99999999999994
+    expect(drawer.style['--snap-point-height']).toBe(`${502 / 3}px`);
+  });
+});
+
+describe('drawer layer', () => {
+  // A stylesheet `will-change` would hint the drawer at rest too, which blurs its text at a
+  // fractional detent. Only the JS sets it, while the drawer moves.
+  it('leaves will-change out of the stylesheet', () => {
+    const css = jest
+      .requireActual<typeof import('fs')>('fs')
+      .readFileSync(require.resolve('../web/vaul/style.css'), 'utf8');
+    expect(css).not.toMatch(/will-change/);
+  });
+
+  it('hints the transform only while the drawer moves', () => {
+    const drawer = new MockElement();
+    render(
+      <Drawer.Root open snapPoints={[0.5, 1]} activeSnapPoint={0.5} fadeFromIndex={0}>
+        <Drawer.Content />
+      </Drawer.Root>,
+      {
+        createNodeMock: ({ props }) =>
+          'data-vaul-drawer' in (props as object) ? drawer : new MockElement(),
+      }
+    );
+    const listener = (type: string) =>
+      drawer.addEventListener.mock.calls.find(([name]) => name === type)?.[1];
+    const run = listener('transitionrun');
+    const end = listener('transitionend');
+    const event = (propertyName: string) => ({ target: drawer, propertyName });
+
+    expect(drawer.style.willChange).toBeFalsy();
+    act(() => {
+      run(event('transform'));
+      run(event('--snap-point-height'));
+    });
+    expect(drawer.style.willChange).toBe('transform');
+    act(() => end(event('transform')));
+    expect(drawer.style.willChange).toBe('transform');
+    act(() => end(event('--snap-point-height')));
+    expect(drawer.style.willChange).toBe('');
   });
 });
 
