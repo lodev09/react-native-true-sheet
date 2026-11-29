@@ -660,7 +660,6 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
 // Follows the dim that's applied: our dim view, or UIKit's threshold. Above
 // `largestUndimmedDetentIdentifier` the screen behind the sheet takes no touches.
-// iOS 15 can't set that threshold below the large detent.
 - (BOOL)isDimmedAtCurrentDetent {
   if (!self.dimmed) {
     return NO;
@@ -689,15 +688,24 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   return fmax(0, fmin(1, progress));
 }
 
+// iOS 15 system detents report no heights to place a position between, so the dim
+// follows the selected detent there.
+- (CGFloat)dimIndexForPosition:(CGFloat)position {
+  if (@available(iOS 16.0, *)) {
+    return [self interpolatedIndexForPosition:position];
+  }
+  return self.currentDetentIndex;
+}
+
 // Present and dismiss fade the dim over the whole travel below the resting position.
-- (CGFloat)dimAlphaForPosition:(CGFloat)position index:(CGFloat)index {
+- (CGFloat)dimAlphaForPosition:(CGFloat)position {
   if (!_isTransitioning || position <= _transitionRestPosition) {
-    return [self dimAlphaForIndex:index];
+    return [self dimAlphaForIndex:[self dimIndexForPosition:position]];
   }
 
   CGFloat travel = self.screenHeight - _transitionRestPosition;
   CGFloat progress = travel > 0 ? fmax(0, (self.screenHeight - position) / travel) : 0;
-  return [self dimAlphaForIndex:[self interpolatedIndexForPosition:_transitionRestPosition]] * progress;
+  return [self dimAlphaForIndex:[self dimIndexForPosition:_transitionRestPosition]] * progress;
 }
 
 - (void)setupDimView {
@@ -1650,7 +1658,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
   // A child on top only pushes this sheet back, its detent stays.
   if (!presented) {
-    _dimView.alpha = [self dimAlphaForPosition:position index:state.index];
+    _dimView.alpha = [self dimAlphaForPosition:position];
   }
 
   // Settle (non-realtime) emits are authoritative and bypass the dedupe — a
@@ -1931,30 +1939,16 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   sheet.detents = detents;
   _configuredDetents = [self.detents copy];
 
+  // An identifier missing from the detents dims every detent
+  NSInteger count = detents.count;
   if ([self useCustomDimming]) {
-    if (@available(iOS 16.0, *)) {
-      sheet.largestUndimmedDetentIdentifier = sheet.detents.lastObject.identifier;
-    } else {
-      // iOS 15 sheets only use the medium and large system detents, so large leaves them all undimmed
-      sheet.largestUndimmedDetentIdentifier = UISheetPresentationControllerDetentIdentifierLarge;
-    }
+    sheet.largestUndimmedDetentIdentifier = [self detentIdentifierForIndex:count - 1];
   } else if ([self isDimmedAtEveryDetent]) {
     sheet.largestUndimmedDetentIdentifier = nil;
   } else {
-    sheet.largestUndimmedDetentIdentifier = UISheetPresentationControllerDetentIdentifierLarge;
-
-    if (@available(iOS 16.0, *)) {
-      if (self.dimmed && self.dimmedDetentIndex) {
-        NSInteger dimmedIdx = [self.dimmedDetentIndex integerValue];
-        if (dimmedIdx > 0 && dimmedIdx - 1 < sheet.detents.count) {
-          sheet.largestUndimmedDetentIdentifier = sheet.detents[dimmedIdx - 1].identifier;
-        } else if (sheet.detents.lastObject) {
-          sheet.largestUndimmedDetentIdentifier = sheet.detents.lastObject.identifier;
-        }
-      } else if (sheet.detents.lastObject) {
-        sheet.largestUndimmedDetentIdentifier = sheet.detents.lastObject.identifier;
-      }
-    }
+    NSInteger dimmedIndex = self.dimmed ? [self.dimmedDetentIndex integerValue] : 0;
+    NSInteger undimmedIndex = dimmedIndex > 0 && dimmedIndex <= count ? dimmedIndex - 1 : count - 1;
+    sheet.largestUndimmedDetentIdentifier = [self detentIdentifierForIndex:undimmedIndex];
   }
 }
 
@@ -2007,11 +2001,22 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
                                 heightBlock:^CGFloat {
                                   return value * self.screenHeight;
                                 }];
-  } else if (value >= 0.5) {
+  } else if ([self isLargeSystemDetent:detent]) {
     return [UISheetPresentationControllerDetent largeDetent];
   } else {
     return [UISheetPresentationControllerDetent mediumDetent];
   }
+}
+
+// iOS 15 has only the system detents, which have no public identifier. `+largeDetent`
+// returns a new object on each call, so only the configured value tells them apart.
+- (BOOL)isLargeSystemDetent:(id)detent {
+  if (![detent isKindOfClass:[NSNumber class]]) {
+    return NO;
+  }
+
+  CGFloat value = [detent doubleValue];
+  return value >= 0.5 && value <= 1;
 }
 
 - (UISheetPresentationControllerDetent *)customDetentWithIdentifier:(NSString *)identifier
@@ -2103,13 +2108,10 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
   UISheetPresentationControllerDetentIdentifier identifier = UISheetPresentationControllerDetentIdentifierMedium;
   if (index >= 0 && index < (NSInteger)sheet.detents.count) {
-    UISheetPresentationControllerDetent *detent = sheet.detents[index];
     if (@available(iOS 16.0, *)) {
-      identifier = detent.identifier;
-    } else {
-      if (detent == [UISheetPresentationControllerDetent largeDetent]) {
-        identifier = UISheetPresentationControllerDetentIdentifierLarge;
-      }
+      identifier = sheet.detents[index].identifier;
+    } else if ([self isLargeSystemDetent:_configuredDetents[index]]) {
+      identifier = UISheetPresentationControllerDetentIdentifierLarge;
     }
   }
 
