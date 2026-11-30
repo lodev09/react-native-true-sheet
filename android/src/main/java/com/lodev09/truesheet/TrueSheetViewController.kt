@@ -1687,6 +1687,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     detentCalculator.getPositionDp(detentCalculator.getVisibleSheetHeight(sheetView.top))
 
   fun commitKeyboardDetent() {
+    if (coordinatorLayout?.isTouchingSheet != true) return
     detentIndexBeforeKeyboard = -1
   }
 
