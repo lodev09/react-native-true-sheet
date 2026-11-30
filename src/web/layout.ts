@@ -16,6 +16,19 @@ interface SheetLayoutOptions {
   onHeightChange: (height: number) => void;
 }
 
+// A cloned iframe loads its page again under the same name, so embeds that look
+// themselves up by name, such as Stripe Elements, fail in the copy. Measuring
+// only needs each iframe's box.
+function cloneForMeasurement(content: HTMLElement) {
+  const clone = content.cloneNode(true) as HTMLElement;
+  for (const iframe of clone.querySelectorAll('iframe')) {
+    iframe.removeAttribute('src');
+    iframe.removeAttribute('srcdoc');
+    iframe.removeAttribute('name');
+  }
+  return clone;
+}
+
 export function observeSheetLayout({
   drawer,
   layout,
@@ -150,7 +163,7 @@ export function observeSheetLayout({
     if (measurement && content) {
       width = layout.clientWidth;
       measurement.style.width = `${width}px`;
-      measurement.replaceChildren(content.cloneNode(true));
+      measurement.replaceChildren(cloneForMeasurement(content));
     }
     updateInset();
     measure();
