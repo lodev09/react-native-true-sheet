@@ -16,6 +16,23 @@ interface SheetLayoutOptions {
   onHeightChange: (height: number) => void;
 }
 
+// A cloned iframe loads its page again under the same name, so embeds that look
+// themselves up by name, such as Stripe Elements, fail in the copy. An empty
+// `srcdoc` takes precedence over `src`, so the copy loads a blank page and keeps
+// `src` for styles that select on it. It drops `name`, and gains `srcdoc` if it
+// had none.
+function cloneForMeasurement(content: HTMLElement) {
+  // Pages that require Trusted Types reject a plain string for `srcdoc`.
+  const emptySrcdoc =
+    (globalThis as { trustedTypes?: { emptyHTML: string } }).trustedTypes?.emptyHTML ?? '';
+  const clone = content.cloneNode(true) as HTMLElement;
+  for (const iframe of clone.querySelectorAll('iframe')) {
+    iframe.setAttribute('srcdoc', emptySrcdoc);
+    iframe.removeAttribute('name');
+  }
+  return clone;
+}
+
 export function observeSheetLayout({
   drawer,
   layout,
@@ -150,7 +167,7 @@ export function observeSheetLayout({
     if (measurement && content) {
       width = layout.clientWidth;
       measurement.style.width = `${width}px`;
-      measurement.replaceChildren(content.cloneNode(true));
+      measurement.replaceChildren(cloneForMeasurement(content));
     }
     updateInset();
     measure();
