@@ -234,6 +234,7 @@ export type TrueSheetNavigationSheetProps = Pick<
   | 'footerOptions'
   | 'scrollableRef'
   | 'scrollableOptions'
+  | 'transitionOptions'
   | 'insetAdjustment'
   | 'placement'
   | 'placementOffset'

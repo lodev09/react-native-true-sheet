@@ -273,6 +273,16 @@ class TrueSheetViewManager :
     // iOS/web-specific prop - no-op on Android
   }
 
+  @ReactProp(name = "transitionHandle", defaultInt = -1)
+  override fun setTransitionHandle(view: TrueSheetView, handle: Int) {
+    // iOS-specific prop - no-op on Android
+  }
+
+  @ReactProp(name = "transitionOptions")
+  override fun setTransitionOptions(view: TrueSheetView, options: ReadableMap?) {
+    // iOS-specific prop - no-op on Android
+  }
+
   @ReactProp(name = "elevation", defaultDouble = -1.0)
   override fun setElevation(view: TrueSheetView, elevation: Double) {
     view.setSheetElevation(elevation.toFloat())

@@ -36,13 +36,20 @@ class TrueSheetModule(reactContext: ReactApplicationContext) :
    *
    * @param viewTag Native view tag of the sheet component
    * @param index Detent index to present at
+   * @param transitionHandle Source view tag for the iOS zoom transition, unused on Android
    * @param promise Promise that resolves when sheet is fully presented
    * @throws VIEW_NOT_FOUND if the view with the given tag is not found
    * @throws INVALID_VIEW_TYPE if the view is not a TrueSheetView
    * @throws OPERATION_FAILED if the operation fails for any other reason
    */
   @ReactMethod
-  fun presentByRef(viewTag: Double, index: Double, animated: Boolean, promise: Promise) {
+  fun presentByRef(
+    viewTag: Double,
+    index: Double,
+    animated: Boolean,
+    transitionHandle: Double,
+    promise: Promise
+  ) {
     val tag = viewTag.toInt()
     val detentIndex = index.toInt()
 

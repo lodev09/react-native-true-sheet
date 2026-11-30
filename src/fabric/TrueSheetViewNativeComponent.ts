@@ -50,6 +50,21 @@ type HeaderOptionsType = Readonly<{
   position?: CodegenTypes.WithDefault<'relative' | 'absolute', 'relative'>;
 }>;
 
+type TransitionOptionsType = Readonly<{
+  // Named uniquely so codegen doesn't emit a generic TrueSheetViewType enum
+  transitionType?: CodegenTypes.WithDefault<
+    'zoom' | 'cross-dissolve' | 'cover-vertical' | 'flip-horizontal',
+    'zoom'
+  >;
+  alignmentRect?: Readonly<{
+    x?: CodegenTypes.Double;
+    y?: CodegenTypes.Double;
+    width?: CodegenTypes.Double;
+    height?: CodegenTypes.Double;
+  }>;
+  interactiveDismiss?: CodegenTypes.WithDefault<boolean, true>;
+}>;
+
 type FoldOptionsType = Readonly<{
   hingeDetentIndex?: CodegenTypes.WithDefault<CodegenTypes.Int32, -1>;
   hingeBehavior?: CodegenTypes.WithDefault<'none' | 'avoid' | 'snap', 'none'>;
@@ -161,6 +176,9 @@ export interface NativeProps extends ViewProps {
   initialDetentAnimated?: CodegenTypes.WithDefault<boolean, true>;
   // React tag of the scrollable component within the content (see scrollableRef)
   scrollableHandle?: CodegenTypes.WithDefault<CodegenTypes.Int32, -1>;
+  // React tag of the view the sheet zooms from (see transitionRef)
+  transitionHandle?: CodegenTypes.WithDefault<CodegenTypes.Int32, -1>;
+  transitionOptions?: TransitionOptionsType;
   scrollableOptions?: ScrollableOptionsType;
   headerOptions?: HeaderOptionsType;
   footerOptions?: FooterOptionsType;

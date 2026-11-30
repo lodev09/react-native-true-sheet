@@ -110,6 +110,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) BOOL dismissible;
 @property (nonatomic, assign) BOOL isPresented;
 @property (nonatomic, assign) NSInteger activeDetentIndex;
+@property (nonatomic, readonly) NSInteger currentDetentIndex;
 
 /**
  * YES while the keyboard has the sheet grown beyond its detent height.

@@ -1,8 +1,17 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, type PressableProps } from 'react-native';
+import type { Ref } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  type PressableProps,
+  type View,
+} from 'react-native';
 
 import { BUTTON_HEIGHT, DARK_BLUE, SPACING } from '../utils';
 
 interface ButtonProps extends PressableProps {
+  ref?: Ref<View>;
   text: string;
   hint?: string;
   loading?: boolean;

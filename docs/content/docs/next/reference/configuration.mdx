@@ -518,6 +518,22 @@ Options for customizing scrollable behavior. Applies to the scrollable provided 
 | - | - | - | - | - |
 | [`ScrollableOptions`](types#scrollableoptions) | | ✅ | ✅ | ✅ |
 
+## `transitionRef`
+
+A ref to a view outside the sheet, usually the button that opens it. The sheet zooms out of that view when presented and back into it when dismissed. Resolved on each `present()`. See [this guide](../guides/transitions) for more information.
+
+| Type | Default | 🍎 | 🤖 | 🌐 |
+| - | - | - | - | - |
+| `RefObject<Component>` | | **_18+_** | | |
+
+## `transitionOptions`
+
+Options for the present and dismiss transition. See [this guide](../guides/transitions) for more information.
+
+| Type | Default | 🍎 | 🤖 | 🌐 |
+| - | - | - | - | - |
+| [`TransitionOptions`](types#transitionoptions) | | **_18+_** | | |
+
 ## `presentation`
 
 Controls the sheet presentation style on iPad and web (landscape/tablet).

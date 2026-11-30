@@ -763,9 +763,32 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 }
 
 - (void)handleDimViewTap {
-  if (self.dismissible) {
-    [self.presentingViewController dismissViewControllerAnimated:YES completion:nil];
+  // The dim stays up while the sheet animates out. Dismissing again from here
+  // would dismiss the presenter once this sheet is gone. A tap on a non-dismissible
+  // sheet is never queued, even if it becomes dismissible while opening.
+  if (self.isBeingDismissed || !self.dismissible) {
+    return;
   }
+
+  // Still animating in (isPresented flips at viewDidAppear): handle the tap once it lands
+  id<UIViewControllerTransitionCoordinator> presentCoordinator =
+    self.isBeingPresented ? self.transitionCoordinator : nil;
+  if (presentCoordinator) {
+    __weak __typeof(self) weakSelf = self;
+    [presentCoordinator animateAlongsideTransition:nil
+                                        completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+                                          dispatch_async(dispatch_get_main_queue(), ^{
+                                            [weakSelf handleDimViewTap];
+                                          });
+                                        }];
+    return;
+  }
+
+  if (!_isPresented) {
+    return;
+  }
+
+  [self.presentingViewController dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -1157,7 +1180,35 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
     if (!self.presentingViewController.isBeingDismissed) {
       [firstResponder becomeFirstResponder];
     }
+
+    // A preferred transition (zoom, dissolve, ...) leaves the sheet's frame in place,
+    // so the transition tracker sees no movement. Report the dismissed position now.
+    if (self.hasPreferredTransition) {
+      id<UIViewControllerTransitionCoordinator> coordinator = self.transitionCoordinator;
+      void (^emit)(void) = ^{
+        [self emitChangePositionDelegateWithPosition:self.screenHeight realtime:NO debug:@"preferred transition"];
+      };
+      // UIKit can decline an alongside animation once the transition is under way,
+      // e.g. registered on a swipe release
+      BOOL queued = [coordinator
+        animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> _Nonnull context) {
+          emit();
+        }
+                        completion:nil];
+      if (!queued) {
+        emit();
+      }
+    }
   }
+}
+
+- (BOOL)hasPreferredTransition {
+#if RNTS_IPHONE_OS_VERSION_AVAILABLE(18_0)
+  if (@available(iOS 18.0, *)) {
+    return self.preferredTransition != nil;
+  }
+#endif
+  return NO;
 }
 
 - (void)emitDidDismissEvents {
@@ -1516,6 +1567,11 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 }
 
 - (void)handleTransitionTick {
+  // Reported up front in emitWillDismissEvents; the frame doesn't move.
+  if (self.isBeingDismissed && self.hasPreferredTransition) {
+    return;
+  }
+
   // Also covers the interactive dismiss phase (finger down) — layout passes
   // are skipped while transitioning, so the tick owns position there too.
   CGFloat position = self.livePosition;

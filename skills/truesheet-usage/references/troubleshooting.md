@@ -20,6 +20,7 @@ Common issues and fixes when using TrueSheet, organized by symptom.
 - [Doubled bottom padding in footer or scroll content](#doubled-bottom-padding-in-footer-or-scroll-content)
 - [Last scroll item hidden behind an absolute footer](#last-scroll-item-hidden-behind-an-absolute-footer)
 - [Overlays render behind the sheet](#overlays-render-behind-the-sheet)
+- [Zoom transition doesn't run (iOS)](#zoom-transition-doesnt-run-ios)
 - [Sheet screen crashes: ScreenContainer is not attached under ReactRootView (Android)](#sheet-screen-crashes-screencontainer-is-not-attached-under-reactrootview-android)
 - [Sheet lands on the wrong detent after changing detents](#sheet-lands-on-the-wrong-detent-after-changing-detents)
 - ['auto' detent is too short or wrong on first present](#auto-detent-is-too-short-or-wrong-on-first-present)
@@ -207,6 +208,14 @@ Use `flexGrow: 1` instead of `flex: 1` — the sheet's content wraps its natural
 **Cause:** Sheets are presented natively, above the React Native view hierarchy.
 
 **Fix:** Render overlays in `TrueSheetOverlay`. See [Advanced Patterns: Overlays on sheets](./advanced-patterns.md#overlays-on-sheets).
+
+## Zoom transition doesn't run (iOS)
+
+**Symptom:** With `transitionRef` set, the sheet still slides up from the bottom.
+
+**Cause:** iOS 17 or below, `transitionOptions.type` is not `'zoom'`, or the ref doesn't reach a native view when `present()` runs. A view that React flattens away (e.g. a plain `View` with no style) has no native view, and a ref that's still `null` resolves to no source.
+
+**Fix:** Point `transitionRef` at a view that renders natively (a `Pressable`, a `View` with a background, or any view with `collapsable={false}`), and call `present()` after it mounts. Check the device runs iOS 18+.
 
 ## Sheet screen crashes: ScreenContainer is not attached under ReactRootView (Android)
 
