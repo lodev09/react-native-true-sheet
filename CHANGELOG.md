@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 4.2.0
+
 ### 🎉 New features
 
 - **iOS**: Added `transitionRef` and `transitionOptions` (iOS 18+). The sheet zooms out of the view behind `transitionRef` when it presents and back into it when it dismisses. `transitionOptions` lines the zoom up with part of the sheet (`alignmentRect`), or picks a system transition such as `'cross-dissolve'`. ([#1075](https://github.com/lodev09/react-native-true-sheet/pull/1075) by [@yasharAyari](https://github.com/yasharAyari) and [@lodev09](https://github.com/lodev09))
