@@ -1645,7 +1645,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
             return
           }
           detentIndexBeforeKeyboard = -1
-          if (!isKeyboardSettleDeferred) {
+          if (!isBeingDismissed && !isKeyboardSettleDeferred) {
             setupSheetDetents(applyState = false)
           }
           positionFooter()
