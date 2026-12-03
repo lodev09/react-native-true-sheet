@@ -1613,7 +1613,9 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
           // any touch on the sheet lifts
           if (!isBeingDismissed && coordinatorLayout?.isTouchingSheet == true) {
             isKeyboardSettleDeferred = true
-          } else if (!isBeingDismissed || isKeyboardDismissProgrammatic) {
+          } else if (!isBeingDismissed) {
+            // Not while dismissing — a settle here moves the sheet top under the
+            // slide-out, and the footer pinned to that top jumps over the content
             setupSheetDetents()
           }
 
@@ -1643,7 +1645,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
             return
           }
           detentIndexBeforeKeyboard = -1
-          if (!isKeyboardSettleDeferred) {
+          if (!isBeingDismissed && !isKeyboardSettleDeferred) {
             setupSheetDetents(applyState = false)
           }
           positionFooter()
