@@ -993,31 +993,31 @@ export interface TrueSheetStaticMethods {
    *
    * @throws if no sheet with the given `name` is registered.
    */
-  present(name: string, index?: number, animated?: boolean): Promise<void>;
+  present: (name: string, index?: number, animated?: boolean) => Promise<void>;
 
   /**
    * Resize the sheet with the given `name`.
    *
    * @throws if no sheet with the given `name` is registered.
    */
-  resize(name: string, index: number): Promise<void>;
+  resize: (name: string, index: number) => Promise<void>;
 
   /**
    * Dismiss the sheet with the given `name` and all sheets presented on top of it.
    *
    * @throws if no sheet with the given `name` is registered.
    */
-  dismiss(name: string, animated?: boolean): Promise<void>;
+  dismiss: (name: string, animated?: boolean) => Promise<void>;
 
   /**
    * Dismiss only the sheets presented on top of the sheet with the given `name`.
    *
    * @throws if no sheet with the given `name` is registered.
    */
-  dismissStack(name: string, animated?: boolean): Promise<void>;
+  dismissStack: (name: string, animated?: boolean) => Promise<void>;
 
   /**
    * Dismiss every presented sheet, from the top of the stack downward.
    */
-  dismissAll(animated?: boolean): Promise<void>;
+  dismissAll: (animated?: boolean) => Promise<void>;
 }
