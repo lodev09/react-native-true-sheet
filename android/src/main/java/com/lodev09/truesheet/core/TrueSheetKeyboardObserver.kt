@@ -17,6 +17,7 @@ interface TrueSheetKeyboardObserverDelegate {
   fun keyboardWillHide() {}
   fun keyboardDidHide() {}
   fun keyboardDidChangeHeight(height: Int) {}
+  fun keyboardDidResize(height: Int) {}
   fun focusDidChange(newFocus: View) {}
 }
 
@@ -177,10 +178,12 @@ class TrueSheetKeyboardObserver(private val targetView: View, private val reactC
   // The keyboard can come or go without an insets animation: an input method that shows no keyboard
   // hides it, and a cancelled back gesture ends its hide animation on a 0 inset while the keyboard stays.
   // A keyboard already up before this observer tracked one is left alone.
+  // A keyboard that stays up can also change its height without one, e.g. Gboard adding its number row
+  // for a password field.
   private fun hasUnanimatedChange(): Boolean {
     if (isTransitioning) return false
     val keyboardHeight = getKeyboardHeight()
-    return if (currentHeight > 0) keyboardHeight == 0 else keyboardHeight > 0 && hasTrackedKeyboard
+    return if (currentHeight > 0) keyboardHeight != currentHeight else keyboardHeight > 0 && hasTrackedKeyboard
   }
 
   // A check posted while the view is attached can still run after stop()
@@ -188,9 +191,22 @@ class TrueSheetKeyboardObserver(private val targetView: View, private val reactC
     if (globalLayoutListener != null && hasUnanimatedChange()) applyHeight(getKeyboardHeight())
   }
 
+  // The keyboard stays up, so there is no show or hide to report
+  private fun resizeHeight(newHeight: Int) {
+    targetHeight = newHeight
+    updateHeight(currentHeight, newHeight, 1f)
+    delegate?.keyboardDidResize(newHeight)
+  }
+
   private fun applyHeight(newHeight: Int) {
     // Skip if already at this height
     if (targetHeight == newHeight) return
+
+    // Below API 30 the layout listener reports every height change here
+    if (currentHeight > 0 && newHeight > 0) {
+      resizeHeight(newHeight)
+      return
+    }
 
     val previousHeight = currentHeight
     targetHeight = newHeight
