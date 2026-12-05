@@ -1659,6 +1659,10 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
           if (isHandlingKeyboard) positionFooter()
         }
 
+        override fun keyboardDidResize(height: Int) {
+          if (isHandlingKeyboard) setupSheetDetentsForSizeChange()
+        }
+
         override fun focusDidChange(newFocus: View) {
           // Handle case where keyboard is already visible and focus moves into the sheet
           if (!shouldHandleKeyboard()) return
