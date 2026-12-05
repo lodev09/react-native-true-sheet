@@ -61,6 +61,8 @@ class TrueSheetDimView(private val reactContext: ThemedReactContext) :
     }
 
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    // The click listener made it focusable; keyboard users dismiss with back instead
+    isFocusable = false
   }
 
   // =============================================================================

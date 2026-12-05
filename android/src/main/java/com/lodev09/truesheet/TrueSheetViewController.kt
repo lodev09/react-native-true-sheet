@@ -1129,6 +1129,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     TrueSheetStackManager.updateBackgroundAccessibility()
     // Move accessibility focus into the sheet
     sheetView?.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+    moveKeyboardFocusIntoSheet()
 
     presentPromise?.invoke()
     presentPromise = null
@@ -1550,6 +1551,17 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
       ?: reactContext.currentActivity?.currentFocus
   }
 
+  /**
+   * Moves keyboard and D-pad focus into a dimmed sheet, as a dialog window does; the view that
+   * had it gets it back on dismiss. Nothing holds focus in touch mode, so touch is unaffected.
+   */
+  private fun moveKeyboardFocusIntoSheet() {
+    val sheet = sheetView ?: return
+    if (sheet.isInTouchMode || !isDimmedAtCurrentDetent || sheet.hasFocus()) return
+    if (focusedViewBeforeBlur == null) saveFocusedView()
+    sheet.requestFocus(View.FOCUS_DOWN)
+  }
+
   fun clearFocusedView() {
     focusedViewBeforeBlur = null
   }
@@ -1561,7 +1573,8 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     if (!viewToFocus.isAttachedToWindow) return
     if (viewToFocus.requestFocus()) {
       viewToFocus.postDelayed({
-        if (viewToFocus.isFocused) KeyboardUtils.show(viewToFocus)
+        // A button that had focus before the sheet takes it back without the keyboard
+        if (viewToFocus.isFocused && viewToFocus.onCheckIsTextEditor()) KeyboardUtils.show(viewToFocus)
       }, 100)
     }
   }
