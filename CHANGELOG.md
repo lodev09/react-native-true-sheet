@@ -5,6 +5,7 @@
 ### 🐛 Bug fixes
 
 - **Android**: An absolute footer no longer jumps over the content when a sheet is dismissed with the keyboard open. ([#1083](https://github.com/lodev09/react-native-true-sheet/pull/1083) by [@aledebla03](https://github.com/aledebla03))
+- **Android**: A dimmed sheet now keeps keyboard and D-pad focus: focus moves into the sheet when it presents, Tab and the arrow keys no longer reach the screen behind it, and focus returns to where it was when the sheet dismisses. ([#1089](https://github.com/lodev09/react-native-true-sheet/pull/1089) by [@sivefunc](https://github.com/sivefunc))
 - Destructuring `present`, `dismiss` and the other functions from `useTrueSheet()` no longer trips the `unbound-method` lint rule. ([#1086](https://github.com/lodev09/react-native-true-sheet/pull/1086) by [@daviduzumeri](https://github.com/daviduzumeri))
 
 ## 4.2.0

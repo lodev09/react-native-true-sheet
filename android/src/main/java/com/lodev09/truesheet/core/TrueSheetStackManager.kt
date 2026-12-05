@@ -149,13 +149,15 @@ object TrueSheetStackManager {
   }
 
   private val savedBackgroundImportance = HashMap<View, Int>()
+  private val savedBackgroundFocusability = HashMap<ViewGroup, Int>()
 
   /**
    * Hides what sheets block from accessibility, mirroring BottomSheetDialog behavior. Sheets
    * live in the same window as the app content, so without this TalkBack can traverse behind
    * them. Hides a sheet covered by one presented over it, and in each root container
    * everything behind its topmost dimmed sheet. Views above it stay reachable, and so do
-   * overlays, which draw above every sheet from any index.
+   * overlays, which draw above every sheet from any index. Hidden views can't take keyboard or
+   * D-pad focus either, so Tab and the arrow keys stay out of them.
    *
    * Derived from the current stack state and idempotent — call whenever a
    * sheet presents, dismisses, settles, or changes its dim state.
@@ -190,9 +192,16 @@ object TrueSheetStackManager {
       savedBackgroundImportance.keys.filter { it !in hiddenViews }.forEach {
         it.importantForAccessibility = savedBackgroundImportance.remove(it)!!
       }
+      savedBackgroundFocusability.keys.filter { it !in hiddenViews }.forEach {
+        it.descendantFocusability = savedBackgroundFocusability.remove(it)!!
+      }
       for (view in hiddenViews) {
         savedBackgroundImportance.getOrPut(view) { view.importantForAccessibility }
         view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        if (view is ViewGroup) {
+          savedBackgroundFocusability.getOrPut(view) { view.descendantFocusability }
+          view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
       }
     }
   }
