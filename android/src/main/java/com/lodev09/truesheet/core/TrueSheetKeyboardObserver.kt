@@ -202,7 +202,7 @@ class TrueSheetKeyboardObserver(private val targetView: View, private val reactC
     // Skip if already at this height
     if (targetHeight == newHeight) return
 
-    // Below API 30 the layout listener reports every height change here
+    // Open before and after: the keyboard changed its height, not its visibility
     if (currentHeight > 0 && newHeight > 0) {
       resizeHeight(newHeight)
       return

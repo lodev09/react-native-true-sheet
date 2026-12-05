@@ -412,6 +412,11 @@ class TrueSheetContentView(private val reactContext: ThemedReactContext) : React
           scrollToFocusedInput()
         }
 
+        // A taller keyboard can cover the caret, and legacy has no per-frame follow
+        override fun keyboardDidResize(height: Int) {
+          scrollToFocusedInput()
+        }
+
         override fun keyboardWillHide() {
           detachCaretListener()
         }
