@@ -11,6 +11,7 @@
 - **Android**: A presenting sheet no longer gets stuck before `onDidPresent`, blocking every touch, when `resize()` or a `dismissible` change reaches it before it starts sliding in. As on iOS, a `resize()` that early is now ignored with a warning. ([#1091](https://github.com/lodev09/react-native-true-sheet/pull/1091) by [@lodev09](https://github.com/lodev09))
 - **Android**: The app no longer aborts with "Unable to create layer for TrueSheetDimView" while a dimmed sheet fades. ([#1093](https://github.com/lodev09/react-native-true-sheet/pull/1093) by [@gadcam](https://github.com/gadcam))
 - Destructuring `present`, `dismiss` and the other functions from `useTrueSheet()` no longer trips the `unbound-method` lint rule. ([#1086](https://github.com/lodev09/react-native-true-sheet/pull/1086) by [@daviduzumeri](https://github.com/daviduzumeri))
+- `TrueSheetOverlay` children no longer lay out at 0×0 before taking the window size. On Android, a child with a Reanimated `entering` animation could stay at 0×0 and drop out of the accessibility tree, out of reach of TalkBack and UI test tools. ([#1094](https://github.com/lodev09/react-native-true-sheet/pull/1094) by [@lodev09](https://github.com/lodev09))
 
 ## 4.2.0
 
