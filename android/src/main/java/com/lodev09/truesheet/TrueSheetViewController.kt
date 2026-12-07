@@ -205,8 +205,8 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   private var isPresentAnimating = false
   private var isPresentFinished = false
 
-  // An animated present's target until the sheet's first layout, -1 after
-  private var presentLayoutDetentIndex = -1
+  internal var isAwaitingPresentLayout = false
+    private set
 
   private var lastStateWidth: Int = 0
   private var lastStateHeight: Int = 0
@@ -542,7 +542,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     cachedHeaderHeight = 0
     isPresentAnimating = false
     isPresentFinished = false
-    presentLayoutDetentIndex = -1
+    isAwaitingPresentLayout = false
     lastEmittedPositionPx = -1
     detentIndexBeforeKeyboard = -1
     pendingDetentIndex = -1
@@ -987,7 +987,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
     if (shouldAnimatePresent) {
       isPresentAnimating = true
-      presentLayoutDetentIndex = currentDetentIndex
+      isAwaitingPresentLayout = true
       sheet.doOnLayout { startPresentAnimation() }
     } else {
       setStateForDetentIndex(currentDetentIndex)
@@ -1111,10 +1111,9 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   }
 
   private fun startPresentAnimation() {
-    val index = presentLayoutDetentIndex
-    presentLayoutDetentIndex = -1
-    if (index < 0 || !isPresented || isBeingDismissed) return
-    setStateForDetentIndex(index)
+    isAwaitingPresentLayout = false
+    if (!isPresented || isBeingDismissed) return
+    setStateForDetentIndex(currentDetentIndex)
   }
 
   // Another settle under way finishes the present instead
@@ -1283,11 +1282,8 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
   fun setStateForDetentIndex(index: Int) {
     // Material places the sheet at a state set before its first layout without a settle, so the
-    // present would never finish. Slide to the latest target once laid out instead.
-    if (presentLayoutDetentIndex >= 0) {
-      presentLayoutDetentIndex = index
-      return
-    }
+    // present would never finish. The present slides to its own detent once laid out.
+    if (isAwaitingPresentLayout) return
     behavior?.state = detentCalculator.getStateForDetentIndex(index)
   }
 

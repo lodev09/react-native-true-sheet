@@ -605,7 +605,8 @@ class TrueSheetView(private val reactContext: ThemedReactContext) :
 
   @UiThread
   fun resize(detentIndex: Int, promiseCallback: () -> Unit) {
-    if (!viewController.isPresented) {
+    // Like iOS, a present not yet sliding in keeps its own detent
+    if (!viewController.isPresented || viewController.isAwaitingPresentLayout) {
       RNLog.w(reactContext, "TrueSheet: Cannot resize. Sheet is not presented.")
       promiseCallback()
       return
