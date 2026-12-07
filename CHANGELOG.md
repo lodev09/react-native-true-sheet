@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 🐛 Bug fixes
+
+- **Android**: The app no longer aborts with "Unable to create layer for TrueSheetDimView" while a sheet is dimmed. ([#1095](https://github.com/lodev09/react-native-true-sheet/pull/1095) by [@gadcam](https://github.com/gadcam))
+
 ## 3.11.18
 
 ### 🐛 Bug fixes
