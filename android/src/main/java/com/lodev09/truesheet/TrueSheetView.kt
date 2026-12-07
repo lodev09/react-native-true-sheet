@@ -21,6 +21,7 @@ import com.lodev09.truesheet.core.RNScreensEventObserver
 import com.lodev09.truesheet.core.RNScreensEventObserverDelegate
 import com.lodev09.truesheet.core.TrueSheetBlurStyle
 import com.lodev09.truesheet.core.TrueSheetDismissThreshold
+import com.lodev09.truesheet.core.TrueSheetOverlayRootView
 import com.lodev09.truesheet.core.TrueSheetStackManager
 import com.lodev09.truesheet.events.*
 import com.lodev09.truesheet.utils.KeyboardUtils
@@ -467,8 +468,17 @@ class TrueSheetView(private val reactContext: ThemedReactContext) :
     viewController.createSheet()
     setupScrollable()
 
-    // Attach before any keyboard wait so the touches meanwhile don't reach the views below
     rootContainerView = findRootContainerView()
+    val parentSheet = TrueSheetStackManager.getTopmostSheet()
+    val dimmed = viewController.isDimmedAtDetentIndex(detentIndex)
+    val shouldDismissKeyboard = dimmed || parentSheet?.viewController?.isFocusedViewWithinSheet() == true
+    val dismissKeyboard = shouldDismissKeyboard && KeyboardUtils.isKeyboardVisible(reactContext)
+    val focusedChild = rootContainerView?.focusedChild
+    if (dismissKeyboard || (dimmed && focusedChild != null && focusedChild !is TrueSheetOverlayRootView)) {
+      viewController.saveFocusedView(restoreKeyboard = dismissKeyboard)
+    }
+
+    // Attach before any keyboard wait so the touches meanwhile don't reach the views below
     rootContainerView?.let { container ->
       viewController.coordinatorLayout?.let {
         it.blocksTouches = true
@@ -478,12 +488,7 @@ class TrueSheetView(private val reactContext: ThemedReactContext) :
       }
     }
 
-    // Dismiss keyboard if focused view is within a sheet or if target detent will be dimmed
-    val parentSheet = TrueSheetStackManager.getTopmostSheet()
-    val isFocusedViewWithinSheet = parentSheet?.viewController?.isFocusedViewWithinSheet() == true
-    val shouldDismissKeyboard = isFocusedViewWithinSheet || viewController.isDimmedAtDetentIndex(detentIndex)
-    if (shouldDismissKeyboard && KeyboardUtils.isKeyboardVisible(reactContext)) {
-      viewController.saveFocusedView()
+    if (dismissKeyboard) {
       pendingPresentCallback = promiseCallback
       pendingPresentParent = parentSheet
       // A cancelled request's callback can still land (a timer below API 30) — only the latest may present

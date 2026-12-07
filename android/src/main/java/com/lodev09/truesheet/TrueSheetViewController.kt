@@ -1117,7 +1117,6 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   }
 
   private fun finishPresent() {
-    isPresentFinished = true
     coordinatorLayout?.blocksTouches = false
 
     // Restore isHideable to actual value after present animation
@@ -1132,6 +1131,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     sheetView?.updateGrabberAccessibilityValue(index, detents.size)
 
     TrueSheetStackManager.updateBackgroundAccessibility()
+    isPresentFinished = true
     // Move accessibility focus into the sheet
     sheetView?.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
 
@@ -1550,10 +1550,10 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
   private fun shouldHandleKeyboard(): Boolean = !wasHiddenByScreen && isTopmostSheet && isFocusedViewWithinSheet()
 
-  fun saveFocusedView() {
+  fun saveFocusedView(restoreKeyboard: Boolean) {
     focusedViewBeforeBlur = delegate?.findRootContainerView()?.findFocus()
       ?: reactContext.currentActivity?.currentFocus
-    restoresKeyboard = true
+    restoresKeyboard = restoreKeyboard
   }
 
   fun clearFocusedView() {
@@ -1565,7 +1565,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
    * dialog takes focus from the window behind it. Dismissing gives it back.
    */
   fun takeFocus(focused: View) {
-    if (focusedViewBeforeBlur == null) {
+    if (focusedViewBeforeBlur == null || isPresentFinished) {
       focusedViewBeforeBlur = focused
       restoresKeyboard = false
     }
