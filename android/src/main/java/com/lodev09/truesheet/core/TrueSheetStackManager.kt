@@ -148,14 +148,40 @@ object TrueSheetStackManager {
     }
   }
 
-  private val savedBackgroundImportance = HashMap<View, Int>()
+  private class BackgroundViewState(view: View) {
+    val accessibility = view.importantForAccessibility
+    val descendantFocusability = (view as? ViewGroup)?.descendantFocusability
+    val focusableInTouchMode = view.isFocusableInTouchMode
+    val focusable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      view.focusable
+    } else if (view.isFocusable) {
+      View.FOCUSABLE
+    } else {
+      View.NOT_FOCUSABLE
+    }
+
+    fun restore(view: View) {
+      view.importantForAccessibility = accessibility
+      if (view is ViewGroup) view.descendantFocusability = descendantFocusability!!
+      view.isFocusableInTouchMode = focusableInTouchMode
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        view.setFocusable(focusable)
+      } else {
+        view.isFocusable = focusable == View.FOCUSABLE
+      }
+    }
+  }
+
+  private val savedBackgroundState = HashMap<View, BackgroundViewState>()
 
   /**
    * Hides what sheets block from accessibility, mirroring BottomSheetDialog behavior. Sheets
    * live in the same window as the app content, so without this TalkBack can traverse behind
    * them. Hides a sheet covered by one presented over it, and in each root container
    * everything behind its topmost dimmed sheet. Views above it stay reachable, and so do
-   * overlays, which draw above every sheet from any index.
+   * overlays, which draw above every sheet from any index. Hidden views can't take keyboard or
+   * D-pad focus either, so Tab and the arrow keys stay out of them, and focus on one moves into
+   * the topmost sheet of its root.
    *
    * Derived from the current stack state and idempotent — call whenever a
    * sheet presents, dismisses, settles, or changes its dim state.
@@ -187,13 +213,23 @@ object TrueSheetStackManager {
       }
 
       // Also restores views that left their root, or whose root no longer has a dimmed sheet
-      savedBackgroundImportance.keys.filter { it !in hiddenViews }.forEach {
-        it.importantForAccessibility = savedBackgroundImportance.remove(it)!!
+      savedBackgroundState.keys.filter { it !in hiddenViews }.forEach {
+        savedBackgroundState.remove(it)!!.restore(it)
       }
       for (view in hiddenViews) {
-        savedBackgroundImportance.getOrPut(view) { view.importantForAccessibility }
+        savedBackgroundState.getOrPut(view) { BackgroundViewState(view) }
         view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        if (view is ViewGroup) view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
       }
+
+      // Blocking descendant focus leaves a focused view focused
+      for (view in hiddenViews) {
+        val focused = view.findFocus() ?: continue
+        activeSheets.lastOrNull { it.viewController.coordinatorLayout?.parent === view.parent }
+          ?.viewController?.takeFocus(focused)
+      }
+      // Disabling a focused view can move focus immediately. Save and hand it off first.
+      hiddenViews.forEach { it.isFocusable = false }
     }
   }
 
