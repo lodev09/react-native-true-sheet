@@ -157,7 +157,8 @@ object TrueSheetStackManager {
    * them. Hides a sheet covered by one presented over it, and in each root container
    * everything behind its topmost dimmed sheet. Views above it stay reachable, and so do
    * overlays, which draw above every sheet from any index. Hidden views can't take keyboard or
-   * D-pad focus either, so Tab and the arrow keys stay out of them.
+   * D-pad focus either, so Tab and the arrow keys stay out of them, and focus on one moves into
+   * the topmost sheet of its root.
    *
    * Derived from the current stack state and idempotent — call whenever a
    * sheet presents, dismisses, settles, or changes its dim state.
@@ -202,6 +203,13 @@ object TrueSheetStackManager {
           savedBackgroundFocusability.getOrPut(view) { view.descendantFocusability }
           view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
+      }
+
+      // Blocking descendant focus leaves a focused view focused
+      for (view in hiddenViews) {
+        val focused = view.findFocus() ?: continue
+        activeSheets.lastOrNull { it.viewController.coordinatorLayout?.parent === view.parent }
+          ?.viewController?.takeFocus(focused)
       }
     }
   }

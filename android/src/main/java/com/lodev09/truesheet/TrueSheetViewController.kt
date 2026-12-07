@@ -228,6 +228,9 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
   private var focusedViewBeforeBlur: View? = null
 
+  // The keyboard was up for focusedViewBeforeBlur, so restoring it shows the keyboard again
+  private var restoresKeyboard = false
+
   // Promises
   var presentPromise: (() -> Unit)? = null
   var resizePromise: (() -> Unit)? = null
@@ -1068,8 +1071,10 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
     // Clear focus from any focused view within the sheet to prevent
     // Android from autofocusing the next focusable view on the main
-    // screen when the sheet is removed from the hierarchy.
-    sheetView?.findFocus()?.clearFocus()
+    // screen when the sheet is removed from the hierarchy. Outside touch
+    // mode clearing refocuses the first focusable view, so keep it until
+    // finishDismiss gives focus back.
+    sheetView?.findFocus()?.takeIf { it.isInTouchMode }?.clearFocus()
   }
 
   fun handleBackPress() {
@@ -1129,7 +1134,6 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     TrueSheetStackManager.updateBackgroundAccessibility()
     // Move accessibility focus into the sheet
     sheetView?.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
-    moveKeyboardFocusIntoSheet()
 
     presentPromise?.invoke()
     presentPromise = null
@@ -1549,21 +1553,26 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   fun saveFocusedView() {
     focusedViewBeforeBlur = delegate?.findRootContainerView()?.findFocus()
       ?: reactContext.currentActivity?.currentFocus
-  }
-
-  /**
-   * Moves keyboard and D-pad focus into a dimmed sheet, as a dialog window does; the view that
-   * had it gets it back on dismiss. Nothing holds focus in touch mode, so touch is unaffected.
-   */
-  private fun moveKeyboardFocusIntoSheet() {
-    val sheet = sheetView ?: return
-    if (sheet.isInTouchMode || !isDimmedAtCurrentDetent || sheet.hasFocus()) return
-    if (focusedViewBeforeBlur == null) saveFocusedView()
-    sheet.requestFocus(View.FOCUS_DOWN)
+    restoresKeyboard = true
   }
 
   fun clearFocusedView() {
     focusedViewBeforeBlur = null
+  }
+
+  /**
+   * Moves focus off [focused], a view behind the sheet that it now blocks, into the sheet, as a
+   * dialog takes focus from the window behind it. Dismissing gives it back.
+   */
+  fun takeFocus(focused: View) {
+    if (focusedViewBeforeBlur == null) {
+      focusedViewBeforeBlur = focused
+      restoresKeyboard = false
+    }
+
+    // In touch mode only inputs take focus, which shouldn't jump to one in the sheet
+    val sheet = sheetView
+    if (sheet == null || sheet.isInTouchMode || !sheet.requestFocus()) focused.clearFocus()
   }
 
   fun restoreFocusedView() {
@@ -1571,10 +1580,9 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     focusedViewBeforeBlur = null
 
     if (!viewToFocus.isAttachedToWindow) return
-    if (viewToFocus.requestFocus()) {
+    if (viewToFocus.requestFocus() && restoresKeyboard) {
       viewToFocus.postDelayed({
-        // A button that had focus before the sheet takes it back without the keyboard
-        if (viewToFocus.isFocused && viewToFocus.onCheckIsTextEditor()) KeyboardUtils.show(viewToFocus)
+        if (viewToFocus.isFocused) KeyboardUtils.show(viewToFocus)
       }, 100)
     }
   }
