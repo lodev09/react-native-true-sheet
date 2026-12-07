@@ -16,6 +16,7 @@ import androidx.annotation.RequiresApi
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
+import androidx.core.view.doOnLayout
 import androidx.core.view.isNotEmpty
 import com.facebook.react.R
 import com.facebook.react.uimanager.JSPointerDispatcher
@@ -203,6 +204,9 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   private var shouldAnimatePresent = false
   private var isPresentAnimating = false
   private var isPresentFinished = false
+
+  // An animated present's target until the sheet's first layout, -1 after
+  private var presentLayoutDetentIndex = -1
 
   private var lastStateWidth: Int = 0
   private var lastStateHeight: Int = 0
@@ -538,6 +542,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     cachedHeaderHeight = 0
     isPresentAnimating = false
     isPresentFinished = false
+    presentLayoutDetentIndex = -1
     lastEmittedPositionPx = -1
     detentIndexBeforeKeyboard = -1
     pendingDetentIndex = -1
@@ -982,7 +987,8 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
     if (shouldAnimatePresent) {
       isPresentAnimating = true
-      post { setStateForDetentIndex(currentDetentIndex) }
+      presentLayoutDetentIndex = currentDetentIndex
+      sheet.doOnLayout { startPresentAnimation() }
     } else {
       setStateForDetentIndex(currentDetentIndex)
       post {
@@ -1102,6 +1108,13 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
       .setUpdateListener { updateSheetVisuals(minOf(sheet.y.toInt(), coordinatorHeight)) }
       .withEndAction { finishDismiss() }
       .start()
+  }
+
+  private fun startPresentAnimation() {
+    val index = presentLayoutDetentIndex
+    presentLayoutDetentIndex = -1
+    if (index < 0 || !isPresented || isBeingDismissed) return
+    setStateForDetentIndex(index)
   }
 
   // Another settle under way finishes the present instead
@@ -1269,6 +1282,12 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   }
 
   fun setStateForDetentIndex(index: Int) {
+    // Material places the sheet at a state set before its first layout without a settle, so the
+    // present would never finish. Slide to the latest target once laid out instead.
+    if (presentLayoutDetentIndex >= 0) {
+      presentLayoutDetentIndex = index
+      return
+    }
     behavior?.state = detentCalculator.getStateForDetentIndex(index)
   }
 
