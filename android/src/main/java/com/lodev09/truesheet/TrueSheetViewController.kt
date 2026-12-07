@@ -320,7 +320,8 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   var dismissible: Boolean = true
     set(value) {
       field = value
-      behavior?.isHideable = value
+      // Applied by finishPresent: Material lifts a still-hidden sheet to collapsed without a settle
+      if (isPresentFinished) behavior?.isHideable = value
     }
 
   override var draggable: Boolean = true
