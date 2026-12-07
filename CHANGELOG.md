@@ -5,6 +5,8 @@
 ### 🐛 Bug fixes
 
 - **Android**: An absolute footer no longer jumps over the content when a sheet is dismissed with the keyboard open. ([#1083](https://github.com/lodev09/react-native-true-sheet/pull/1083) by [@aledebla03](https://github.com/aledebla03))
+- **Android**: A sheet now follows a keyboard that changes its height while open, such as Gboard adding a number row for a password field, so an absolute `footer` no longer ends up under the keyboard or floating above it. On Android 10 and older, a sheet with several detents no longer drops to its first one when the keyboard gets shorter. ([#1085](https://github.com/lodev09/react-native-true-sheet/pull/1085) by [@setoy](https://github.com/setoy))
+- **Android**: The library now builds with Android Gradle Plugin 9 defaults (built-in Kotlin); `kotlinOptions` is only configured when the Kotlin plugin is applied. ([#1090](https://github.com/lodev09/react-native-true-sheet/pull/1090) by [@gabrieldonadel](https://github.com/gabrieldonadel))
 - **Android**: A dimmed sheet now keeps keyboard and D-pad focus: focus moves into the sheet when it presents or reaches its dimmed detent, Tab and the arrow keys no longer stop on the dim or reach the screen behind it, and focus returns to where it was when the sheet dismisses. A text field behind the sheet no longer takes hardware keyboard input. ([#1089](https://github.com/lodev09/react-native-true-sheet/pull/1089) by [@sivefunc](https://github.com/sivefunc) and [@lodev09](https://github.com/lodev09))
 - Destructuring `present`, `dismiss` and the other functions from `useTrueSheet()` no longer trips the `unbound-method` lint rule. ([#1086](https://github.com/lodev09/react-native-true-sheet/pull/1086) by [@daviduzumeri](https://github.com/daviduzumeri))
 
