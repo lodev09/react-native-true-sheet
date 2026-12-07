@@ -47,6 +47,9 @@ class TrueSheetDimView(private val reactContext: ThemedReactContext) :
     setBackgroundColor(color)
   }
 
+  // A solid color needs no offscreen layer to fade, and creating one can abort the app (#1092)
+  override fun hasOverlappingRendering(): Boolean = false
+
   init {
     layoutParams = ViewGroup.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT,
