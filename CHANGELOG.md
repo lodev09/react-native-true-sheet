@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 🐛 Bug fixes
+
+- **Android**: With TalkBack on, touching a non-clickable child of `TrueSheetOverlay`, such as a toast's text, no longer moves the focus to the view beneath it, where a double tap would activate a control the overlay covers. ([#1098](https://github.com/lodev09/react-native-true-sheet/pull/1098) by [@aledebla03](https://github.com/aledebla03))
+
 ## 4.2.1
 
 ### 🐛 Bug fixes
