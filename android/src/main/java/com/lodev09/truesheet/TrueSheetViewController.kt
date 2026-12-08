@@ -221,7 +221,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   // keyboard stops stay until it lifts. Settling or moving the stops under a
   // scrolling finger makes the behavior's nested pre-scroll snap the sheet and
   // jump the content. currentDetentIndex holds the restore target until the
-  // reconfigure consumes it — a settle landing meanwhile doesn't commit its own.
+  // reconfigure consumes it. An explicit resize can still replace that target.
   private var isKeyboardSettleDeferred = false
 
   // Sheet top when a keyboard-floor drag was released; -1 once the settle target is known
@@ -834,6 +834,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
     // Sheet has reached a stable state — any in-flight resize target is now stale,
     // whether settled at the target, interrupted by drag, or superseded.
+    val requestedIndex = pendingDetentIndex
     pendingDetentIndex = -1
 
     val index = getDetentIndexForState(newState) ?: run {
@@ -882,7 +883,8 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
       else -> {
         val reportsHeldChange = hasUnreportedDetentChange && detentIndexBeforeKeyboard < 0
-        if (!isKeyboardSettleDeferred && (detentInfo.index != currentDetentIndex || reportsHeldChange)) {
+        val acceptsSettle = !isKeyboardSettleDeferred || detentInfo.index == requestedIndex
+        if (acceptsSettle && (detentInfo.index != currentDetentIndex || reportsHeldChange)) {
           currentDetentIndex = detentInfo.index
           if (!isKeyboardTransitioning) {
             hasUnreportedDetentChange = false
