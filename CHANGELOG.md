@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 🐛 Bug fixes
+
+- **Android**: An absolute `footer` now stays with the sheet while the keyboard shows, instead of trailing the keyboard animation and leaving a gap under the content for a few frames. ([#1096](https://github.com/lodev09/react-native-true-sheet/pull/1096) by [@aledebla03](https://github.com/aledebla03))
+
 ## 4.2.1
 
 ### 🐛 Bug fixes
