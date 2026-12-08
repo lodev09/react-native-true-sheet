@@ -76,14 +76,25 @@ class TrueSheetOverlayRootView(private val reactContext: ThemedReactContext) :
 
   override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
     if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-      // The path ends with this root, so a touch that misses every child resolves to it
-      val target = TouchTargetHelper
-        .findTargetPathAndCoordinatesForTouch(ev.x, ev.y, this, FloatArray(2))
-        .firstNotNullOfOrNull { it.getView() }
-      isHandlingStream = target != null && target !== this
+      isHandlingStream = hitsChild(ev)
     }
     if (!isHandlingStream) return false
     return super.dispatchTouchEvent(ev)
+  }
+
+  // Hover, as TalkBack's explore-by-touch sends it, follows the same rule as touches: over a child
+  // it stays here, or it reaches the views beneath and TalkBack moves its focus there
+  override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+    val handled = super.dispatchHoverEvent(event)
+    return handled || hitsChild(event)
+  }
+
+  // The path ends with this root, so a point that misses every child resolves to it
+  private fun hitsChild(ev: MotionEvent): Boolean {
+    val target = TouchTargetHelper
+      .findTargetPathAndCoordinatesForTouch(ev.x, ev.y, this, FloatArray(2))
+      .firstNotNullOfOrNull { it.getView() }
+    return target != null && target !== this
   }
 
   // ==================== RootView Implementation ====================
