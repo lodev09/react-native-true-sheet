@@ -123,7 +123,19 @@ class TrueSheetDetentCalculator(private val reactContext: ThemedReactContext) {
   fun getDetentHeight(detent: Double, includeKeyboard: Boolean = true): Int =
     getDetentHeight(detent, keyboardHeight = if (includeKeyboard) keyboardInset else 0)
 
-  private fun getDetentHeight(detent: Double, keyboardHeight: Int): Int {
+  private fun getDetentHeight(detent: Double, keyboardHeight: Int): Int =
+    minOf(getKeyboardLiftedHeight(detent, keyboardHeight), screenHeight + contentBottomInset)
+
+  /**
+   * How far [keyboardHeight] lifts the last detent, short of the screen top.
+   */
+  fun getKeyboardLift(keyboardHeight: Int): Int {
+    val detent = detents.last()
+    return getKeyboardLiftedHeight(detent, keyboardHeight) - getKeyboardLiftedHeight(detent, 0)
+  }
+
+  // The detent height with the keyboard, before the screen caps it
+  private fun getKeyboardLiftedHeight(detent: Double, keyboardHeight: Int): Int {
     val baseHeight = if (detent == -1.0) {
       autoDetentHeight + autoDetentBottomInset
     } else if (detent == -2.0) {
@@ -155,7 +167,7 @@ class TrueSheetDetentCalculator(private val reactContext: ThemedReactContext) {
     }
     // maxContentHeight caps the content; the keyboard lifts the sheet on top of it, as on iOS.
     val cappedHeight = minOf(baseHeight - footerKeyboardOverlap, maxContentHeight ?: Int.MAX_VALUE)
-    return minOf(cappedHeight + keyboardHeight, screenHeight + contentBottomInset)
+    return cappedHeight + keyboardHeight
   }
 
   fun getBackgroundIndex(sheetTop: Int, displayedIndex: Int): Int {
