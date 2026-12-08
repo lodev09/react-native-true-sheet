@@ -230,6 +230,10 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   // detent when the keyboard started hiding (see positionFooter)
   private var footerRidesKeyboardOut = false
 
+  // Where the absolute footer sat on the sheet when the keyboard started
+  // showing; null once it lands or starts hiding (see getFooterY)
+  private var footerYAtKeyboardShow: Float? = null
+
   private var focusedViewBeforeBlur: View? = null
 
   // The keyboard was up for focusedViewBeforeBlur, so restoring it shows the keyboard again
@@ -1476,11 +1480,13 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
    * layout, which would jump at the transition edges.
    */
   private val footerKeyboardLift: Int
-    get() {
-      val footerView = containerView?.footerView ?: return 0
-      if (!absoluteFooter || !footerAvoidsKeyboard || currentKeyboardInset <= 0) return 0
-      return maxOf(0, currentKeyboardInset + footerKeyboardOffset - footerView.bottomInset)
-    }
+    get() = footerLiftFor(currentKeyboardInset)
+
+  private fun footerLiftFor(keyboardHeight: Int): Int {
+    val footerView = containerView?.footerView ?: return 0
+    if (!absoluteFooter || !footerAvoidsKeyboard || keyboardHeight <= 0) return 0
+    return maxOf(0, keyboardHeight + footerKeyboardOffset - footerView.bottomInset)
+  }
 
   /**
    * How far the absolute footer sits above the sheet's visible bottom edge
@@ -1499,6 +1505,20 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
   private fun getFooterY(sheet: View, footerHeight: Int): Float {
     val sheetHeight = sheet.height
+
+    // The sheet is already settling to its keyboard detent while the keyboard
+    // animates in, so pinning the footer above the animated keyboard leaves a
+    // gap under the content. Move it on the sheet by the keyboard's progress
+    // instead: it rides up with a sheet that rises by the keyboard height, and
+    // still follows the keyboard when the sheet can't rise that much
+    val showStartY = footerYAtKeyboardShow
+    if (showStartY != null && keyboardInset > currentKeyboardInset) {
+      val keyboardSheetTop = detentCalculator.getSheetTopForDetentIndex(currentDetentIndex)
+      val keyboardSpotY = sheetHeight - keyboardSheetTop - footerHeight - footerLiftFor(keyboardInset)
+      val progress = currentKeyboardInset.toFloat() / keyboardInset
+      val showY = showStartY + (keyboardSpotY - showStartY) * progress
+      return minOf(showY, (sheetHeight - topInset - footerHeight).toFloat())
+    }
 
     // A footer riding when the keyboard started hiding keeps riding as it
     // lowers; a pinned one stays above it, down to the floor
@@ -1623,6 +1643,12 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
             hasUnreportedDetentChange = false
             emitDetentChangeAtRest(detentIndexBeforeKeyboard)
           }
+          // Where the footer sits before the sheet moves. Cleared first so
+          // getFooterY measures it the usual way
+          footerYAtKeyboardShow = null
+          footerYAtKeyboardShow = sheetView?.let { sheet ->
+            containerView?.footerView?.let { getFooterY(sheet, it.height) }
+          }
           // Commit the target index first so the container grows before the sheet expands
           currentDetentIndex = detents.size - 1
           setupSheetDetents()
@@ -1632,6 +1658,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
         override fun keyboardWillHide() {
           if (!isHandlingKeyboard) return
+          footerYAtKeyboardShow = null
           footerRidesKeyboardOut = sheetView?.let { it.top > detentCalculator.getFirstSheetTop(currentKeyboardInset) } == true
           // Mid-drag (the drag itself dismissed the keyboard) the release decides
           // the detent and a reconfigure would kill the gesture — the floor stops
@@ -1667,6 +1694,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
         }
 
         override fun keyboardDidShow(height: Int) {
+          footerYAtKeyboardShow = null
           // The keyboard's last frame has positioned the footer
           if (isHandlingKeyboard) containerView?.footerView?.syncTranslationState()
         }
@@ -1720,6 +1748,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     keyboardObserver?.stop()
     keyboardObserver = null
     isHandlingKeyboard = false
+    footerYAtKeyboardShow = null
   }
 
   // =============================================================================
