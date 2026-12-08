@@ -135,28 +135,30 @@ class TrueSheetDetentCalculator(private val reactContext: ThemedReactContext) {
       (detent * screenHeight).toInt() + contentBottomInset
     }
 
-    // The keyboard covers part of a footer counted in the auto height: a
-    // footer behind it (pinned or relative) down to its part above the
-    // keyboard, a rising footer only its inset, which rides below the
-    // keyboard's top edge — less what keyboardOffset raises it by (see
-    // positionFooter).
-    val footerKeyboardOverlap = if (keyboardHeight > 0 &&
-      footerHeight > 0 &&
-      detent == -1.0 &&
-      delegate?.footerKeyboardAdjustment == true
-    ) {
-      if (delegate?.absoluteFooter == true && delegate?.footerAvoidsKeyboard == true) {
-        minOf(keyboardHeight, contentBottomInset - footerKeyboardOffset)
-      } else {
-        minOf(keyboardHeight, footerHeight)
-      }
-    } else {
-      0
-    }
     // maxContentHeight caps the content; the keyboard lifts the sheet on top of it, as on iOS.
-    val cappedHeight = minOf(baseHeight - footerKeyboardOverlap, maxContentHeight ?: Int.MAX_VALUE)
+    val cappedHeight = minOf(baseHeight - getFooterKeyboardOverlap(detent, keyboardHeight), maxContentHeight ?: Int.MAX_VALUE)
     return minOf(cappedHeight + keyboardHeight, screenHeight + contentBottomInset)
   }
+
+  // The keyboard covers part of a footer counted in the auto height: a
+  // footer behind it (pinned or relative) down to its part above the
+  // keyboard, a rising footer only its inset, which rides below the
+  // keyboard's top edge — less what keyboardOffset raises it by (see
+  // positionFooter).
+  private fun getFooterKeyboardOverlap(detent: Double, keyboardHeight: Int): Int {
+    if (keyboardHeight <= 0 || footerHeight <= 0 || detent != -1.0 || delegate?.footerKeyboardAdjustment != true) return 0
+    return if (delegate?.absoluteFooter == true && delegate?.footerAvoidsKeyboard == true) {
+      minOf(keyboardHeight, contentBottomInset - footerKeyboardOffset)
+    } else {
+      minOf(keyboardHeight, footerHeight)
+    }
+  }
+
+  /**
+   * How far [keyboardHeight] lifts the last detent, short of the screen top:
+   * the keyboard less the footer part it covers.
+   */
+  fun getKeyboardLift(keyboardHeight: Int): Int = keyboardHeight - getFooterKeyboardOverlap(detents.last(), keyboardHeight)
 
   fun getBackgroundIndex(sheetTop: Int, displayedIndex: Int): Int {
     if (detents.isEmpty()) return -1
