@@ -26,6 +26,19 @@ const closeModal = async () => {
 A fix has been submitted to React Native. See [PR #55005](https://github.com/facebook/react-native/pull/55005).
 :::
 
+## Sheet Stays on Screen After Unmounting (iOS)
+
+A sheet that unmounts while presented is not dismissed. It stays on screen and blocks touches. If another sheet mounts in the same render, the new sheet takes over the presented one. It gets no present events and no keyboard handling for its scrollable.
+
+This is a limitation, not a bug. Dismiss the sheet before you unmount it:
+
+```tsx
+await sheet.current?.dismiss()
+setIsMenuOpen(false)
+```
+
+See [Dismiss Before Unmounting](guides/dismissing#dismiss-before-unmounting).
+
 ## Sheet Snaps Without Animation on Keyboard Dismiss (iOS)
 
 On React Native 0.83 through 0.85, the sheet snaps back to its detent without animation when the keyboard is dismissed. This is caused by an upstream change in RN 0.83 where `canBecomeFirstResponder` returns `YES` on every `RCTViewComponentView`, disrupting `UISheetPresentationController`'s keyboard avoidance animation.

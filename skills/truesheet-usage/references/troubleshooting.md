@@ -9,6 +9,7 @@ Common issues and fixes when using TrueSheet, organized by symptom.
 - [Need custom blur intensity](#need-custom-blur-intensity)
 - [Content renders with zero height or gets clipped](#content-renders-with-zero-height-or-gets-clipped)
 - [Blank screen after modal dismiss (iOS)](#blank-screen-after-modal-dismiss-ios)
+- [Sheet stays on screen after unmounting (iOS)](#sheet-stays-on-screen-after-unmounting-ios)
 - [Sheet snaps without animation on keyboard dismiss (iOS, RN 0.83–0.85)](#sheet-snaps-without-animation-on-keyboard-dismiss-ios-rn-083085)
 - [Gesture handler not working (Android)](#gesture-handler-not-working-android)
 - [initialDetentIndex sheet covers or misses a deep-linked screen (iOS)](#initialdetentindex-sheet-covers-or-misses-a-deep-linked-screen-ios)
@@ -100,6 +101,22 @@ See the [custom blur example](advanced-patterns.md#custom-blur). The blur librar
 await sheet.current?.dismiss()
 setModalVisible(false)
 ```
+
+## Sheet stays on screen after unmounting (iOS)
+
+**Symptom:** A sheet removed from the tree while presented stays on screen and blocks touches. Or a sheet mounted in the same render as the unmount gets no `onWillPresent`/`onDidPresent`, and its `scrollableRef` inputs stay under the keyboard.
+
+**Cause:** Unmount never dismisses — a known limitation, not a bug. Fabric reuses the presented native sheet, so a sheet mounted in the same render takes it over and skips its present setup. Android and Web close without animation.
+
+**Fix:** Keep the sheet mounted (content is lazy), or dismiss before unmounting:
+
+```tsx
+await sheet.current?.dismiss()
+setIsMenuOpen(false)
+setIsFormOpen(true)
+```
+
+Before a whole screen unmounts (e.g. sign-out), call `await TrueSheet.dismissAll()`.
 
 ## Sheet snaps without animation on keyboard dismiss (iOS, RN 0.83–0.85)
 
