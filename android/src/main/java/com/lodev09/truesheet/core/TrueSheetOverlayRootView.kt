@@ -2,6 +2,7 @@ package com.lodev09.truesheet.core
 
 import android.annotation.SuppressLint
 import android.graphics.Matrix
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -50,6 +51,8 @@ class TrueSheetOverlayRootView(private val reactContext: ThemedReactContext) :
 
   private val tempPoint = FloatArray(2)
   private val inverseMatrix = Matrix()
+  private val childToRoot = Matrix()
+  private var exploredDisabledView: View? = null
 
   init {
     layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
@@ -102,11 +105,45 @@ class TrueSheetOverlayRootView(private val reactContext: ThemedReactContext) :
     return super.dispatchTouchEvent(ev)
   }
 
-  // Hover, as TalkBack's explore-by-touch sends it, stays here over a child, or it reaches the views
-  // beneath and TalkBack moves its focus there
+  // Disabled controls emit accessibility hover events but return false, so Android would also
+  // dispatch to covered siblings. Route touch exploration directly while over a disabled control.
   override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+    val child = findChild(this, event.x, event.y)
+    val action = event.actionMasked
+    val next = child?.takeIf {
+      !it.isEnabled && action != MotionEvent.ACTION_HOVER_EXIT && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)
+    }
+    val previous = exploredDisabledView
+    exploredDisabledView = next
+    if (previous != null && previous !== next) {
+      dispatchChildHover(previous, event, MotionEvent.ACTION_HOVER_EXIT)
+    }
     val handled = super.dispatchHoverEvent(event)
-    return handled || findChild(this, event.x, event.y) != null
+    if (next != null) {
+      if (previous !== next) dispatchChildHover(next, event, MotionEvent.ACTION_HOVER_ENTER)
+      if (action == MotionEvent.ACTION_HOVER_MOVE) dispatchChildHover(next, event, action)
+    }
+    return handled || child != null
+  }
+
+  private fun dispatchChildHover(target: View, event: MotionEvent, action: Int) {
+    childToRoot.reset()
+    var view = target
+    while (view !== this) {
+      val parent = view.parent as? ViewGroup ?: return
+      childToRoot.postConcat(view.matrix)
+      childToRoot.postTranslate((view.left - parent.scrollX).toFloat(), (view.top - parent.scrollY).toFloat())
+      view = parent
+    }
+    if (!childToRoot.invert(inverseMatrix)) return
+    val local = MotionEvent.obtainNoHistory(event)
+    local.action = action
+    local.transform(inverseMatrix)
+    try {
+      target.dispatchGenericMotionEvent(local)
+    } finally {
+      local.recycle()
+    }
   }
 
   // The path ends with this root, so a point that misses every child resolves to it
@@ -185,12 +222,12 @@ class TrueSheetOverlayRootView(private val reactContext: ThemedReactContext) :
 
   override fun onInterceptHoverEvent(event: MotionEvent): Boolean {
     eventDispatcher?.let { jsPointerDispatcher.handleMotionEvent(event, it, true) }
-    return super.onHoverEvent(event)
+    return exploredDisabledView != null || super.onHoverEvent(event)
   }
 
   override fun onHoverEvent(event: MotionEvent): Boolean {
     eventDispatcher?.let { jsPointerDispatcher.handleMotionEvent(event, it, false) }
-    return super.onHoverEvent(event)
+    return exploredDisabledView != null || super.onHoverEvent(event)
   }
 
   override fun onChildStartedNativeGesture(childView: View?, ev: MotionEvent) {
