@@ -121,9 +121,12 @@ class TrueSheetOverlayRootView(private val reactContext: ThemedReactContext) :
   // hitSlop, each ancestor containing the point) that pointerEvents lets be a target. Unlike JS it
   // keeps disabled views: they still get the accessibility hover and cover the views beneath.
   private fun findChild(parent: ViewGroup, x: Float, y: Float): View? {
+    var topTarget: View? = null
+    var topZ = Float.NEGATIVE_INFINITY
     for (i in parent.childCount - 1 downTo 0) {
       val child = parent.getChildAt(i)
       if (child.visibility != View.VISIBLE && child.animation == null) continue
+      if (topTarget != null && child.z <= topZ) continue
 
       var localX = x + parent.scrollX - child.left
       var localY = y + parent.scrollY - child.top
@@ -139,12 +142,15 @@ class TrueSheetOverlayRootView(private val reactContext: ThemedReactContext) :
       if (localX < 0 || localX >= child.width || localY < 0 || localY >= child.height) continue
 
       val pointerEvents = (child as? ReactPointerEventsView)?.pointerEvents ?: PointerEvents.AUTO
-      if (child is ViewGroup && PointerEvents.canChildrenBeTouchTarget(pointerEvents)) {
-        findChild(child, localX, localY)?.let { return it }
+      val descendant = if (child is ViewGroup && PointerEvents.canChildrenBeTouchTarget(pointerEvents)) {
+        findChild(child, localX, localY)
+      } else {
+        null
       }
-      if (PointerEvents.canBeTouchTarget(pointerEvents)) return child
+      topTarget = descendant ?: child.takeIf { PointerEvents.canBeTouchTarget(pointerEvents) } ?: continue
+      topZ = child.z
     }
-    return null
+    return topTarget
   }
 
   // ==================== RootView Implementation ====================
