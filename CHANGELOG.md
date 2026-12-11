@@ -5,6 +5,7 @@
 ### 🐛 Bug fixes
 
 - **Android**: The sheet now rises with the keyboard as it shows, instead of settling ahead of it and leaving a gap between the content and an absolute `footer` above the keyboard. ([#1097](https://github.com/lodev09/react-native-true-sheet/pull/1097) by [@aledebla03](https://github.com/aledebla03) and [@lodev09](https://github.com/lodev09))
+- **Android**: With TalkBack on, touching a non-clickable child of `TrueSheetOverlay`, such as a toast's text, no longer moves the focus to the view beneath it, where a double tap would activate a control the overlay covers. ([#1098](https://github.com/lodev09/react-native-true-sheet/pull/1098) by [@aledebla03](https://github.com/aledebla03))
 
 ## 4.2.1
 
