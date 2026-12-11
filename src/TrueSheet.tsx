@@ -636,6 +636,7 @@ export class TrueSheet
     }
   }
 
+  // Unmount intentionally doesn't dismiss a presented sheet. See prepareForRecycle in ios/TrueSheetView.mm.
   componentWillUnmount(): void {
     TrueSheet.mountedInstances.delete(this);
     this.unregisterInstance();

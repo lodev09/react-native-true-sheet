@@ -511,6 +511,12 @@ static void TrueSheetRunAfterTransition(UIViewController *controller, dispatch_b
 - (void)prepareForRecycle {
   [super prepareForRecycle];
 
+  // A presented sheet is intentionally not dismissed on unmount. Users must
+  // dismiss() first. Dismissing here would slide the sheet out blank, since
+  // React already removed its content. Under a
+  // react-native-screens modal, UIKit also waits for the sheet's dismissal
+  // before it dismisses the modal, so goBack() lags behind the sheet.
+
   // Pooled mid-dismissal: the next mount can reuse this host — and its
   // controller — while the previous sheet is still animating out. Detach until
   // that transition ends so its tail (didBlur, didDismiss, position) can't reach
