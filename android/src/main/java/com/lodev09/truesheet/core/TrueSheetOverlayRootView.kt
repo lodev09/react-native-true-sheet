@@ -1,14 +1,20 @@
 package com.lodev09.truesheet.core
 
 import android.annotation.SuppressLint
+import android.graphics.Matrix
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import com.facebook.react.uimanager.JSPointerDispatcher
 import com.facebook.react.uimanager.JSTouchDispatcher
+import com.facebook.react.uimanager.PointerEvents
+import com.facebook.react.uimanager.ReactOverflowView
+import com.facebook.react.uimanager.ReactPointerEventsView
 import com.facebook.react.uimanager.RootView
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.TouchTargetHelper
+import com.facebook.react.uimanager.ViewProps
 import com.facebook.react.uimanager.events.EventDispatcher
 import com.lodev09.truesheet.utils.TouchEventDeduper
 
@@ -40,6 +46,9 @@ class TrueSheetOverlayRootView(private val reactContext: ThemedReactContext) :
 
   // Whether the current touch stream landed on a child
   private var isHandlingStream = false
+
+  private val hoverPoint = FloatArray(2)
+  private val hoverMatrix = Matrix()
 
   init {
     layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
@@ -82,11 +91,11 @@ class TrueSheetOverlayRootView(private val reactContext: ThemedReactContext) :
     return super.dispatchTouchEvent(ev)
   }
 
-  // Hover, as TalkBack's explore-by-touch sends it, follows the same rule as touches: over a child
-  // it stays here, or it reaches the views beneath and TalkBack moves its focus there
+  // Hover, as TalkBack's explore-by-touch sends it, stays here over a child, or it reaches the views
+  // beneath and TalkBack moves its focus there
   override fun dispatchHoverEvent(event: MotionEvent): Boolean {
     val handled = super.dispatchHoverEvent(event)
-    return handled || hitsChild(event)
+    return handled || hoversChild(this, event.x, event.y)
   }
 
   // The path ends with this root, so a point that misses every child resolves to it
@@ -95,6 +104,34 @@ class TrueSheetOverlayRootView(private val reactContext: ThemedReactContext) :
       .findTargetPathAndCoordinatesForTouch(ev.x, ev.y, this, FloatArray(2))
       .firstNotNullOfOrNull { it.getView() }
     return target != null && target !== this
+  }
+
+  // TouchTargetHelper's rules without hitSlop: Android hovers views by their real bounds, so a
+  // control's slop must not hide a sibling or the views beneath from TalkBack
+  private fun hoversChild(parent: ViewGroup, x: Float, y: Float): Boolean {
+    for (i in parent.childCount - 1 downTo 0) {
+      val child = parent.getChildAt(i)
+      var localX = x + parent.scrollX - child.left
+      var localY = y + parent.scrollY - child.top
+      if (!child.matrix.isIdentity) {
+        if (!child.matrix.invert(hoverMatrix)) continue
+        hoverPoint[0] = localX
+        hoverPoint[1] = localY
+        hoverMatrix.mapPoints(hoverPoint)
+        localX = hoverPoint[0]
+        localY = hoverPoint[1]
+      }
+
+      val pointerEvents = (child as? ReactPointerEventsView)?.pointerEvents ?: PointerEvents.AUTO
+      val inBounds = localX >= 0 && localX < child.width && localY >= 0 && localY < child.height
+      if (inBounds && child.isEnabled && PointerEvents.canBeTouchTarget(pointerEvents)) return true
+
+      if (child !is ViewGroup || !PointerEvents.canChildrenBeTouchTarget(pointerEvents)) continue
+      val overflow = (child as? ReactOverflowView)?.overflow
+      val clips = child.clipChildren || overflow == ViewProps.HIDDEN || overflow == ViewProps.SCROLL
+      if ((inBounds || !clips) && hoversChild(child, localX, localY)) return true
+    }
+    return false
   }
 
   // ==================== RootView Implementation ====================
