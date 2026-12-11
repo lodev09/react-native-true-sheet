@@ -9,12 +9,10 @@ import android.widget.FrameLayout
 import com.facebook.react.uimanager.JSPointerDispatcher
 import com.facebook.react.uimanager.JSTouchDispatcher
 import com.facebook.react.uimanager.PointerEvents
-import com.facebook.react.uimanager.ReactOverflowView
 import com.facebook.react.uimanager.ReactPointerEventsView
 import com.facebook.react.uimanager.RootView
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.TouchTargetHelper
-import com.facebook.react.uimanager.ViewProps
 import com.facebook.react.uimanager.events.EventDispatcher
 import com.lodev09.truesheet.utils.TouchEventDeduper
 
@@ -106,11 +104,14 @@ class TrueSheetOverlayRootView(private val reactContext: ThemedReactContext) :
     return target != null && target !== this
   }
 
-  // TouchTargetHelper's rules without hitSlop: Android hovers views by their real bounds, so a
-  // control's slop must not hide a sibling or the views beneath from TalkBack
+  // Walks the children Android's hover dispatch reaches (visible or animating, real bounds without
+  // hitSlop, each ancestor containing the point) and claims the hover if pointerEvents lets one of
+  // them be a target. Disabled views count: they still get the accessibility hover.
   private fun hoversChild(parent: ViewGroup, x: Float, y: Float): Boolean {
     for (i in parent.childCount - 1 downTo 0) {
       val child = parent.getChildAt(i)
+      if (child.visibility != View.VISIBLE && child.animation == null) continue
+
       var localX = x + parent.scrollX - child.left
       var localY = y + parent.scrollY - child.top
       if (!child.matrix.isIdentity) {
@@ -122,14 +123,16 @@ class TrueSheetOverlayRootView(private val reactContext: ThemedReactContext) :
         localY = hoverPoint[1]
       }
 
-      val pointerEvents = (child as? ReactPointerEventsView)?.pointerEvents ?: PointerEvents.AUTO
-      val inBounds = localX >= 0 && localX < child.width && localY >= 0 && localY < child.height
-      if (inBounds && child.isEnabled && PointerEvents.canBeTouchTarget(pointerEvents)) return true
+      if (localX < 0 || localX >= child.width || localY < 0 || localY >= child.height) continue
 
-      if (child !is ViewGroup || !PointerEvents.canChildrenBeTouchTarget(pointerEvents)) continue
-      val overflow = (child as? ReactOverflowView)?.overflow
-      val clips = child.clipChildren || overflow == ViewProps.HIDDEN || overflow == ViewProps.SCROLL
-      if ((inBounds || !clips) && hoversChild(child, localX, localY)) return true
+      val pointerEvents = (child as? ReactPointerEventsView)?.pointerEvents ?: PointerEvents.AUTO
+      if (PointerEvents.canBeTouchTarget(pointerEvents)) return true
+      if (child is ViewGroup &&
+        PointerEvents.canChildrenBeTouchTarget(pointerEvents) &&
+        hoversChild(child, localX, localY)
+      ) {
+        return true
+      }
     }
     return false
   }
