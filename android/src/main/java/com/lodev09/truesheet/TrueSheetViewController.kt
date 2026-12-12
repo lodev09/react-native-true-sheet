@@ -1124,14 +1124,22 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     // meanwhile (an adjustResize keyboard hiding grows it back). Past the
     // coordinator's bottom the sheet is out of sight, so report it there.
     // Dismissed with the keyboard up, it slides from where the hiding keyboard
-    // brings it — on its own the slide starts slow, trailing the keyboard.
+    // brings it — on its own the slide starts slow, trailing the keyboard. Only
+    // an animated hide: one without (API 29 and below, or an input method with
+    // no keyboard) drops in one step, and the slide alone carries the sheet.
     val startLift = detentCalculator.getKeyboardLift(currentKeyboardInset)
+    var followsKeyboard = false
     sheet.animate()
       .y(screenMetrics.realHeight.toFloat())
       .setDuration(DISMISS_DURATION)
       .setInterpolator(android.view.animation.AccelerateInterpolator())
       .setUpdateListener {
-        val keyboardDrop = (startLift - detentCalculator.getKeyboardLift(currentKeyboardInset)).coerceAtLeast(0)
+        followsKeyboard = followsKeyboard || isKeyboardTransitioning
+        val keyboardDrop = if (followsKeyboard) {
+          (startLift - detentCalculator.getKeyboardLift(currentKeyboardInset)).coerceAtLeast(0)
+        } else {
+          0
+        }
         sheet.translationY += keyboardDrop * (1f - it.animatedFraction)
         updateSheetVisuals(minOf(sheet.y.toInt(), coordinatorHeight))
       }
