@@ -208,6 +208,11 @@ using namespace facebook::react;
   [_keyboardObserver removeDelegate:self];
   _keyboardObserver = keyboardObserver;
   [keyboardObserver addDelegate:self];
+
+  // Detached once the sheet dismisses — drops a slide kept through the dismiss
+  if (!keyboardObserver) {
+    [self resetKeyboardSlide];
+  }
 }
 
 - (void)animateAlongKeyboard:(void (^)(void))changes {
@@ -286,24 +291,14 @@ using namespace facebook::react;
 - (void)keyboardWillHide:(NSTimeInterval)duration curve:(UIViewAnimationOptions)curve {
   // Dismissed with the keyboard up (dismiss() or a dim tap), the sheet slides
   // out while UIKit hides the keyboard. Dropping the slide now moves the footer
-  // down the sheet on top of the sheet's own slide-out, behind the keyboard.
-  // Not for a swipe: it can be cancelled with the sheet still up.
+  // down the sheet on top of the sheet's own slide-out, behind the keyboard —
+  // keep it until the observer detaches (setKeyboardObserver:). Not for a
+  // swipe: it can be cancelled with the sheet still up.
   TrueSheetViewController *controller = self.keyboardObserver.viewController;
-  id<UIViewControllerTransitionCoordinator> coordinator =
-    controller.isBeingDismissed ? controller.transitionCoordinator : nil;
-  if (coordinator && !coordinator.initiallyInteractive) {
-    __weak __typeof(self) weakSelf = self;
-    [coordinator animateAlongsideTransition:nil
-                                 completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
-                                   [weakSelf dropKeyboardSlideWithDuration:0 curve:curve];
-                                 }];
+  if (controller.isBeingDismissed && !controller.transitionCoordinator.initiallyInteractive) {
     return;
   }
 
-  [self dropKeyboardSlideWithDuration:duration curve:curve];
-}
-
-- (void)dropKeyboardSlideWithDuration:(NSTimeInterval)duration curve:(UIViewAnimationOptions)curve {
   // Offset first — the visible push replaces it in the queue, one commit
   [self setKeyboardOffset:0];
   [self setKeyboardVisible:NO];
@@ -341,9 +336,7 @@ using namespace facebook::react;
 
   // avoidKeyboard flipped off mid-keyboard — drop the slide already applied
   if (![self floatsAboveKeyboard]) {
-    [self setKeyboardOffset:0];
-    [self setKeyboardVisible:NO];
-    self.transform = CGAffineTransformIdentity;
+    [self resetKeyboardSlide];
     return;
   }
 
@@ -356,6 +349,12 @@ using namespace facebook::react;
   [self animateAlongKeyboard:^{
     self.transform = CGAffineTransformMakeTranslation(0, -slide);
   }];
+}
+
+- (void)resetKeyboardSlide {
+  [self setKeyboardOffset:0];
+  [self setKeyboardVisible:NO];
+  self.transform = CGAffineTransformIdentity;
 }
 
 @end
