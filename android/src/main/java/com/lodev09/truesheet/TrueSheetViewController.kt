@@ -1123,11 +1123,18 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     // Slide to the window bottom, past the coordinator's however it resizes
     // meanwhile (an adjustResize keyboard hiding grows it back). Past the
     // coordinator's bottom the sheet is out of sight, so report it there.
+    // Dismissed with the keyboard up, it slides from where the hiding keyboard
+    // brings it — on its own the slide starts slow, trailing the keyboard.
+    val startLift = detentCalculator.getKeyboardLift(currentKeyboardInset)
     sheet.animate()
       .y(screenMetrics.realHeight.toFloat())
       .setDuration(DISMISS_DURATION)
       .setInterpolator(android.view.animation.AccelerateInterpolator())
-      .setUpdateListener { updateSheetVisuals(minOf(sheet.y.toInt(), coordinatorHeight)) }
+      .setUpdateListener {
+        val keyboardDrop = (startLift - detentCalculator.getKeyboardLift(currentKeyboardInset)).coerceAtLeast(0)
+        sheet.translationY += keyboardDrop * (1f - it.animatedFraction)
+        updateSheetVisuals(minOf(sheet.y.toInt(), coordinatorHeight))
+      }
       .withEndAction { finishDismiss() }
       .start()
   }
@@ -1380,8 +1387,9 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   fun updateDimAmount(sheetTop: Int? = null, animated: Boolean = false) {
     if (dimmed) {
       // While keyboard is active or transitioning, or settling in place after a content
-      // resize (the detent top moves before the sheet does), use the target detent position
-      val top = if (isKeyboardActive || isSettlingInPlace) {
+      // resize (the detent top moves before the sheet does), use the target detent position.
+      // Not while dismissing — the dim follows the slide-out as the keyboard hides.
+      val top = if ((isKeyboardActive && !isBeingDismissed) || isSettlingInPlace) {
         detentCalculator.getSheetTopForDetentIndex(currentDetentIndex)
       } else {
         val keyboardOffset = if (isBeingDismissed) 0 else currentKeyboardInset
@@ -1552,7 +1560,9 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   }
 
   fun positionFooter() {
-    if (!isPresented) return
+    // The slide-out carries the footer where it is. Dismissed with the keyboard
+    // up, placing it for the hiding keyboard drops it down the sheet, behind it.
+    if (!isPresented || isBeingDismissed) return
     val footerView = containerView?.footerView ?: return
     val sheet = sheetView ?: return
 
@@ -1666,8 +1676,11 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
             hasPendingSizeChange = true
             return
           }
-          val restoring = !isBeingDismissed && detentIndexBeforeKeyboard >= 0
-          if (restoring) {
+          // The slide-out carries the sheet, footer, and dim (animateDismiss). A
+          // settle here moves the sheet top under it, and an animated dim holds
+          // the dim at full until the sheet is gone.
+          if (isBeingDismissed) return
+          if (detentIndexBeforeKeyboard >= 0) {
             currentDetentIndex = detentIndexBeforeKeyboard
             // A settle still heading to the keyboard detent would win the reconfigure
             if (pendingDetentIndex >= 0) pendingDetentIndex = detentIndexBeforeKeyboard
@@ -1676,11 +1689,9 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
           // A scroll-committed keyboard detent still holds the keyboard-shifted
           // top too — reconfigure so the sheet settles with the keyboard, once
           // any touch on the sheet lifts
-          if (!isBeingDismissed && coordinatorLayout?.isTouchingSheet == true) {
+          if (coordinatorLayout?.isTouchingSheet == true) {
             isKeyboardSettleDeferred = true
-          } else if (!isBeingDismissed) {
-            // Not while dismissing — a settle here moves the sheet top under the
-            // slide-out, and the footer pinned to that top jumps over the content
+          } else {
             setupSheetDetents()
           }
 
@@ -1712,7 +1723,8 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
             return
           }
           detentIndexBeforeKeyboard = -1
-          if (!isBeingDismissed && !isKeyboardSettleDeferred) {
+          if (isBeingDismissed) return
+          if (!isKeyboardSettleDeferred) {
             setupSheetDetents(applyState = false)
           }
           positionFooter()
