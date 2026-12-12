@@ -7,6 +7,7 @@
 - **iOS**: An absolute `footer` no longer drops behind the keyboard, leaving an empty strip under the content, when a sheet is dismissed with the keyboard open from `dismiss()` or a tap on the dim. ([#1101](https://github.com/lodev09/react-native-true-sheet/pull/1101) by [@aledebla03](https://github.com/aledebla03))
 - **Android**: The sheet now rises with the keyboard as it shows, instead of settling ahead of it and leaving a gap between the content and an absolute `footer` above the keyboard. ([#1097](https://github.com/lodev09/react-native-true-sheet/pull/1097) by [@aledebla03](https://github.com/aledebla03) and [@lodev09](https://github.com/lodev09))
 - **Android**: With TalkBack on, touching a non-clickable child of `TrueSheetOverlay`, such as a toast's text, no longer moves the focus to the view beneath it, where a double tap would activate a control the overlay covers. ([#1098](https://github.com/lodev09/react-native-true-sheet/pull/1098) by [@aledebla03](https://github.com/aledebla03))
+- **Android**: When a sheet is dismissed with the keyboard open from `dismiss()` or a tap on the dim, an absolute `footer` no longer drops behind the keyboard, and the dim fades out with the sheet instead of snapping off at the end. The sheet also slides out with the keyboard instead of trailing it. ([#1102](https://github.com/lodev09/react-native-true-sheet/pull/1102) by [@lodev09](https://github.com/lodev09))
 
 ### 💡 Others
 
