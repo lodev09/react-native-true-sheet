@@ -132,3 +132,38 @@ On iOS, the system controls the threshold.
 | [`TrueSheet.dismissAll`](../reference/methods#dismissall) | Dismisses every presented sheet. |
 
 All of them ignore `dismissible`. Listen for [`onWillDismiss`](../reference/events#onwilldismiss) and [`onDidDismiss`](../reference/events#ondiddismiss) to react to any dismissal.
+
+## Dismiss Before Unmounting
+
+Unmounting a sheet does not dismiss it. Always dismiss a presented sheet before you remove it from the tree.
+
+:::warning[iOS Limitation]
+On iOS, a sheet that unmounts while presented stays on screen and blocks touches. If another sheet mounts in the same render, it takes over the presented sheet. It then skips its own present setup: no present events, and no keyboard handling for its [`scrollableRef`](../reference/configuration#scrollableref).
+
+The library can't dismiss on unmount. React Native removes the content right away, so the sheet would slide out blank. It would also make a modal screen wait for the sheet to close before it can close.
+:::
+
+On Android and Web, the sheet closes without an animation.
+
+You usually don't need to unmount the sheet. Its content mounts on present and unmounts after it dismisses (see [`lazy`](../reference/configuration#lazy)). Keep the `TrueSheet` mounted and call `present()` and `dismiss()`.
+
+If you must unmount it, wait for `dismiss()` first:
+
+```tsx {5-6}
+const MenuSheet = ({ onOpenForm }: { onOpenForm: () => void }) => {
+  const sheet = useRef<TrueSheet>(null)
+
+  const openForm = async () => {
+    await sheet.current?.dismiss()
+    onOpenForm() // unmounts this sheet and mounts the next one
+  }
+
+  return (
+    <TrueSheet ref={sheet}>
+      <Button title="Open form" onPress={openForm} />
+    </TrueSheet>
+  )
+}
+```
+
+When a whole screen unmounts, for example on sign-out, call [`TrueSheet.dismissAll()`](../reference/methods#dismissall) before you reset navigation.

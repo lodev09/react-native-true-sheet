@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 4.2.2
+
 ### 🐛 Bug fixes
 
 - **iOS**: An absolute `footer` no longer drops behind the keyboard, leaving an empty strip under the content, when a sheet is dismissed with the keyboard open from `dismiss()` or a tap on the dim. ([#1101](https://github.com/lodev09/react-native-true-sheet/pull/1101) by [@aledebla03](https://github.com/aledebla03))
