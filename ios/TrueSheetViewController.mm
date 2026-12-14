@@ -81,6 +81,10 @@ static char TrueSheetAccessibilityHiddenViewsKey;
   // didPresent, so subtracting it live pairs a new inset with a stale height.
   CGFloat _autoDetentHeight;
   CGFloat _peekDetentHeight;
+  // The window's bottom inset, snapshotted for the detent resolver. Reading
+  // UIWindow.safeAreaInsets applies any queued status bar update, which changes
+  // the safe area and re-resolves the detents while they're still resolving.
+  CGFloat _windowBottomInset;
   NSInteger _pendingDetentIndex;
   // Detent changes waiting to be reported after their layout, oldest first
   NSMutableArray<NSNumber *> *_scheduledDetentIndexes;
@@ -290,7 +294,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
     return 0;
   }
 
-  CGFloat inset = [self bottomSafeAreaForHeight:height];
+  CGFloat inset = [self bottomSafeAreaForHeight:height windowInset:_windowBottomInset];
   if (@available(iOS 26.0, *)) {
     // Subtracting the full inset can resolve the detent small enough to float,
     // which drops the inset and leaves the sheet shorter than its content.
@@ -302,6 +306,10 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 }
 
 - (CGFloat)bottomSafeAreaForHeight:(CGFloat)height {
+  return [self bottomSafeAreaForHeight:height windowInset:[self windowBottomInset]];
+}
+
+- (CGFloat)bottomSafeAreaForHeight:(CGFloat)height windowInset:(CGFloat)windowInset {
   if (!TrueSheetIsPhoneIdiom()) {
     return 0;
   }
@@ -313,7 +321,12 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
     }
   }
 
-  UIWindow *window = [WindowUtil keyWindow];
+  return windowInset;
+}
+
+// Before presenting there's no host window yet
+- (CGFloat)windowBottomInset {
+  UIWindow *window = self.hostWindow ?: [WindowUtil keyWindow];
   return window ? window.safeAreaInsets.bottom : 0;
 }
 
@@ -1342,6 +1355,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   if (@available(iOS 16.0, *)) {
     [coordinator
       animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+        self->_windowBottomInset = [self windowBottomInset];
         [self.sheet invalidateDetents];
       }
       completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
@@ -1825,7 +1839,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
     return _hingeOffset;
   }
 
-  return [self bottomSafeAreaForHeight:height] + TrueSheetFloatingSheetInset;
+  return [self bottomSafeAreaForHeight:height windowInset:_windowBottomInset] + TrueSheetFloatingSheetInset;
 }
 
 // A hinge-placed detent resolved with an off estimate lands a few points off
@@ -1953,20 +1967,24 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   // iOS 15: detents are fixed medium/large — size changes can't affect them.
 }
 
-// Refreshes the auto/peek snapshots and returns whether a detent this sheet
+// Refreshes the resolver's snapshots and returns whether a detent this sheet
 // uses changed. They refresh either way so a later switch to auto/peek reads
 // current heights.
 - (BOOL)refreshDetentHeights {
   CGFloat autoHeight = [_detentCalculator autoHeightForKeyboardHeight:_keyboardHeight] - [self autoDetentBottomInset];
   CGFloat peekHeight = [_detentCalculator peekHeight] - [self peekDetentBottomInset];
 
+  CGFloat windowInset = [self windowBottomInset];
+
   BOOL autoChanged = fabs(autoHeight - _autoDetentHeight) >= 0.5 && [self.detents containsObject:@(-1)];
   BOOL peekChanged = fabs(peekHeight - _peekDetentHeight) >= 0.5 && [self.detents containsObject:@(-2)];
+  BOOL insetChanged = fabs(windowInset - _windowBottomInset) >= 0.5;
 
   _autoDetentHeight = autoHeight;
   _peekDetentHeight = peekHeight;
+  _windowBottomInset = windowInset;
 
-  return autoChanged || peekChanged;
+  return autoChanged || peekChanged || insetChanged;
 }
 
 // Re-resolves the detents in place, e.g. when an input to the resolver
@@ -1997,6 +2015,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
   _autoDetentHeight = [_detentCalculator autoHeightForKeyboardHeight:_keyboardHeight] - [self autoDetentBottomInset];
   _peekDetentHeight = [_detentCalculator peekHeight] - [self peekDetentBottomInset];
+  _windowBottomInset = [self windowBottomInset];
 
   for (NSInteger index = 0; index < self.detents.count; index++) {
     id detent = self.detents[index];
