@@ -330,6 +330,13 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   return window ? window.safeAreaInsets.bottom : 0;
 }
 
+- (BOOL)refreshWindowBottomInset {
+  CGFloat inset = [self windowBottomInset];
+  BOOL changed = fabs(inset - _windowBottomInset) >= 0.5;
+  _windowBottomInset = inset;
+  return changed;
+}
+
 /**
  * Largest height the sheet can reach across its configured detents, excluding
  * the inset currently baked into the footer's height. Basis for the footer's
@@ -1355,7 +1362,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   if (@available(iOS 16.0, *)) {
     [coordinator
       animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {
-        self->_windowBottomInset = [self windowBottomInset];
+        [self refreshWindowBottomInset];
         [self.sheet invalidateDetents];
       }
       completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
@@ -1375,6 +1382,15 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   // Mid-dismiss the frame moves off-screen and reports transient insets —
   // don't let them pollute the observed value (matches viewDidLayoutSubviews).
   if (!self.isBeingDismissed && !_isRefreshingSafeArea) {
+    // UIKit can lay out the sheet with the previous orientation's inset before
+    // the transition block runs, emitting a stale position for 'never'.
+    if (@available(iOS 16.0, *)) {
+      if (_insetAdjustment == TrueSheetViewInsetAdjustment::Never && TrueSheetIsPhoneIdiom() &&
+          [self refreshWindowBottomInset]) {
+        [self.sheet invalidateDetents];
+      }
+    }
+
     [self.delegate viewControllerSafeAreaInsetsDidChange];
   }
 }
@@ -1974,15 +1990,12 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   CGFloat autoHeight = [_detentCalculator autoHeightForKeyboardHeight:_keyboardHeight] - [self autoDetentBottomInset];
   CGFloat peekHeight = [_detentCalculator peekHeight] - [self peekDetentBottomInset];
 
-  CGFloat windowInset = [self windowBottomInset];
-
   BOOL autoChanged = fabs(autoHeight - _autoDetentHeight) >= 0.5 && [self.detents containsObject:@(-1)];
   BOOL peekChanged = fabs(peekHeight - _peekDetentHeight) >= 0.5 && [self.detents containsObject:@(-2)];
-  BOOL insetChanged = fabs(windowInset - _windowBottomInset) >= 0.5;
+  BOOL insetChanged = [self refreshWindowBottomInset];
 
   _autoDetentHeight = autoHeight;
   _peekDetentHeight = peekHeight;
-  _windowBottomInset = windowInset;
 
   return autoChanged || peekChanged || insetChanged;
 }
@@ -2015,7 +2028,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
   _autoDetentHeight = [_detentCalculator autoHeightForKeyboardHeight:_keyboardHeight] - [self autoDetentBottomInset];
   _peekDetentHeight = [_detentCalculator peekHeight] - [self peekDetentBottomInset];
-  _windowBottomInset = [self windowBottomInset];
+  [self refreshWindowBottomInset];
 
   for (NSInteger index = 0; index < self.detents.count; index++) {
     id detent = self.detents[index];
