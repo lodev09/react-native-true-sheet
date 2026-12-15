@@ -169,6 +169,70 @@ describe('createTrueSheetRouter', () => {
       expect(nextState?.routes[2]?.closing).toBe(true);
     });
 
+    it('POP_TO passes the params to the target sheet', () => {
+      const state = makeState([
+        makeRoute('Home'),
+        makeRoute('Details', { params: { id: '1' } }),
+        makeRoute('Settings'),
+      ]);
+      const nextState = getStateForAction(
+        state,
+        TrueSheetActions.popTo('Details', { color: 'red' })
+      );
+
+      expect(nextState?.routes[1]?.key).toBe('Details-test');
+      expect(nextState?.routes[1]?.params).toEqual({ color: 'red' });
+      expect(nextState?.index).toBe(2);
+      expect(nextState?.routes[2]?.closing).toBe(true);
+    });
+
+    it('POP_TO merges the params into the target sheet with merge', () => {
+      const state = makeState([
+        makeRoute('Home'),
+        makeRoute('Details', { params: { id: '1' } }),
+        makeRoute('Settings'),
+      ]);
+      const nextState = getStateForAction(
+        state,
+        TrueSheetActions.popTo('Details', { color: 'red' }, { merge: true })
+      );
+
+      expect(nextState?.routes[1]?.params).toEqual({ id: '1', color: 'red' });
+      expect(nextState?.routes[2]?.closing).toBe(true);
+    });
+
+    it('POP_TO without params resets the target sheet params, as for the base route', () => {
+      const state = makeState([
+        makeRoute('Home'),
+        makeRoute('Details', { params: { id: '1' } }),
+        makeRoute('Settings'),
+      ]);
+      const nextState = getStateForAction(state, TrueSheetActions.popTo('Details'));
+
+      expect(nextState?.routes[1]?.params).toBeUndefined();
+      expect(nextState?.routes[2]?.closing).toBe(true);
+    });
+
+    it('POP_TO goes back to the nearest sheet with the target name', () => {
+      const state = makeState([
+        makeRoute('Home'),
+        makeRoute('Details'),
+        makeRoute('Settings'),
+        makeRoute('Details', { key: 'Details-2' }),
+        makeRoute('Profile'),
+      ]);
+      const nextState = getStateForAction(state, TrueSheetActions.popTo('Details'));
+
+      expect(nextState?.index).toBe(4);
+      expect(nextState?.routes.map((r) => r.closing)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      ]);
+    });
+
     it('POP_TO returns null when the target is not found or not below current', () => {
       const state = makeState([makeRoute('Home'), makeRoute('Details')]);
 

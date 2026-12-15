@@ -123,6 +123,37 @@ describe('extendTrueSheetRouter', () => {
     expect(result?.state.routes[2]?.dismissing).toBe(true);
   });
 
+  it('POP_TO takes the target sheet and its params from the base router, with the target affected', () => {
+    const { baseRouter, extension } = createExtension('Home');
+    const state = makeState(['Home', 'Details', 'Settings']);
+    const action = TrueSheetActions.popTo('Details', { color: 'red' });
+    const details: Route = { key: 'Details-test', name: 'Details', params: { color: 'red' } };
+    baseRouter.getStateForAction.mockReturnValueOnce({
+      state: { ...state, index: 1, routes: [state.routes[0]!, details] },
+      affectedRouteKey: 'Details-test',
+    } as never);
+
+    const result = extension.getStateForAction(state, action, {});
+
+    expect(baseRouter.getStateForAction).toHaveBeenCalledWith(state, action, {});
+    expect(result?.affectedRouteKey).toBe('Details-test');
+    expect(result?.state.index).toBe(2);
+    expect(result?.state.routes[1]).toBe(details);
+    expect(result?.state.routes[2]?.closing).toBe(true);
+  });
+
+  it('POP_TO still dismisses down to the target when the base router leaves it unhandled', () => {
+    const { extension } = createExtension('Home');
+    const result = extension.getStateForAction(
+      makeState(['Home', 'Details', 'Settings']),
+      TrueSheetActions.popTo('Details'),
+      {}
+    );
+
+    expect(result?.state.index).toBe(2);
+    expect(result?.state.routes[2]?.closing).toBe(true);
+  });
+
   it('ignores PRELOAD, which would present the sheet', () => {
     const { baseRouter, extension } = createExtension('Home');
     const state = makeState(['Home']);

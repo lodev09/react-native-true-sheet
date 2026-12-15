@@ -237,6 +237,35 @@ export const getStateForNavigateToBase = <State extends SheetState>(
   )!;
 };
 
+/**
+ * Reduces a `POP_TO` of a sheet below the focused one. The base router picks the target (the
+ * nearest route with that name) and its params, as in a plain `Stack` (`merge`, initial params),
+ * then the sheets above it are dismissed. Returns `undefined` for other actions, or when the base
+ * router doesn't go back to an existing route below the focused one.
+ */
+export const getStateForPopTo = <State extends SheetState>(
+  state: State,
+  action: TrueSheetActionType,
+  getPoppedState: (action: TrueSheetActionType) => State | null | undefined
+): State | undefined => {
+  if (action.type !== 'POP_TO') {
+    return undefined;
+  }
+
+  const popped = getPoppedState(action);
+  const targetIndex = popped?.index ?? -1;
+  const target = popped?.routes[targetIndex];
+
+  if (!target || targetIndex >= state.index || target.key !== state.routes[targetIndex]?.key) {
+    return undefined;
+  }
+
+  return getTrueSheetStateForAction(
+    { ...state, routes: state.routes.map((route, i) => (i === targetIndex ? target : route)) },
+    TrueSheetActions.pop(state.routes.length - 1 - targetIndex)
+  )!;
+};
+
 export const createTrueSheetRouter =
   (stackRouter: TrueSheetRouterFactory) =>
   (routerOptions: TrueSheetRouterOptions): TrueSheetRouter => {
@@ -260,14 +289,13 @@ export const createTrueSheetRouter =
       },
 
       getStateForAction(state, action, options) {
+        // NAVIGATE and POP_TO never return a partial state
+        const getPoppedState = (popAction: TrueSheetActionType) =>
+          baseRouter.getStateForAction(state, popAction, options) as TrueSheetRouterState | null;
         const result =
-          getStateForNavigateToBase(
-            state,
-            action,
-            // NAVIGATE never returns a partial state
-            (popAction) =>
-              baseRouter.getStateForAction(state, popAction, options) as TrueSheetRouterState | null
-          ) ?? getTrueSheetStateForAction(state, action);
+          getStateForNavigateToBase(state, action, getPoppedState) ??
+          getStateForPopTo(state, action, getPoppedState) ??
+          getTrueSheetStateForAction(state, action);
 
         return result === undefined ? baseRouter.getStateForAction(state, action, options) : result;
       },
