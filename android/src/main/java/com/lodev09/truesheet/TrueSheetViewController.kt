@@ -1304,10 +1304,10 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     // A settle on a sheet sliding out would fight the dismiss animation
     if (!isPresented || isBeingDismissed) return
 
-    // Reconfiguring while the container tracks the sheet can interrupt its
-    // motion. Apply content size changes once the drag or resize settles, or
-    // the touch holding a deferred keyboard settle lifts.
-    if (interactionState is InteractionState.Dragging || isSettling || isKeyboardSettleDeferred) {
+    // A resize can start before the new peek layout arrives. Retarget it once
+    // the measurement changes, without restarting on every container layout.
+    val retargetPeek = detents.getOrNull(pendingDetentIndex) == -2.0 && peekContentHeight != cachedPeekContentHeight
+    if (interactionState is InteractionState.Dragging || (isSettling && !retargetPeek) || isKeyboardSettleDeferred) {
       hasPendingSizeChange = true
       return
     }
