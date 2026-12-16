@@ -46,6 +46,8 @@ type SheetRoute = {
 };
 type SheetState = { key: string; index: number; routes: SheetRoute[] };
 
+const isActiveRoute = (route: SheetRoute) => !route.closing && !route.dismissing;
+
 /**
  * Index of the route a `RESIZE` targets: the dispatching screen, else the focused route.
  */
@@ -140,7 +142,7 @@ export const getTrueSheetStateForAction = <State extends SheetState>(
         return null;
       }
 
-      const targetIndex = state.routes.findIndex((r) => r.name === targetName);
+      const targetIndex = state.routes.findIndex((r) => r.name === targetName && isActiveRoute(r));
 
       // Target not found or is the current route
       if (targetIndex === -1 || targetIndex >= state.index) {
@@ -165,7 +167,7 @@ export const getTrueSheetStateForAction = <State extends SheetState>(
       // Remove the route and the routes dismissed with it. A popped route keeps the
       // routes pushed after the pop started: they aren't stacked on it natively.
       const removed = state.routes[routeIndex]!;
-      const isPopped = removed.closing || removed.dismissing;
+      const isPopped = !isActiveRoute(removed);
       const routes = state.routes.filter(
         (route, i) => i < routeIndex || (i > routeIndex && isPopped && !route.dismissing)
       );
@@ -246,24 +248,29 @@ export const getStateForNavigateToBase = <State extends SheetState>(
 export const getStateForPopTo = <State extends SheetState>(
   state: State,
   action: TrueSheetActionType,
-  getPoppedState: (action: TrueSheetActionType) => State | null | undefined
-): State | undefined => {
+  getPoppedState: (action: TrueSheetActionType, state: State) => State | null | undefined
+): { state: State; affectedRouteKey: string } | undefined => {
   if (action.type !== 'POP_TO') {
     return undefined;
   }
 
-  const popped = getPoppedState(action);
-  const targetIndex = popped?.index ?? -1;
-  const target = popped?.routes[targetIndex];
+  // A sheet stays in the stack until REMOVE, but can't receive another popTo while leaving.
+  const routes = state.routes.filter((route, i) => i <= state.index && isActiveRoute(route));
+  const popped = getPoppedState(action, { ...state, routes, index: routes.length - 1 });
+  const target = popped?.routes[popped.index];
+  const targetIndex = state.routes.findIndex((route) => route.key === target?.key);
 
-  if (!target || targetIndex >= state.index || target.key !== state.routes[targetIndex]?.key) {
+  if (!target || targetIndex === -1 || targetIndex >= state.index) {
     return undefined;
   }
 
-  return getTrueSheetStateForAction(
-    { ...state, routes: state.routes.map((route, i) => (i === targetIndex ? target : route)) },
-    TrueSheetActions.pop(state.routes.length - 1 - targetIndex)
-  )!;
+  return {
+    state: getTrueSheetStateForAction(
+      { ...state, routes: state.routes.map((route, i) => (i === targetIndex ? target : route)) },
+      TrueSheetActions.pop(state.routes.length - 1 - targetIndex)
+    )!,
+    affectedRouteKey: target.key,
+  };
 };
 
 export const createTrueSheetRouter =
@@ -290,11 +297,11 @@ export const createTrueSheetRouter =
 
       getStateForAction(state, action, options) {
         // NAVIGATE and POP_TO never return a partial state
-        const getPoppedState = (popAction: TrueSheetActionType) =>
-          baseRouter.getStateForAction(state, popAction, options) as TrueSheetRouterState | null;
+        const getPoppedState = (popAction: TrueSheetActionType, popState = state) =>
+          baseRouter.getStateForAction(popState, popAction, options) as TrueSheetRouterState | null;
         const result =
           getStateForNavigateToBase(state, action, getPoppedState) ??
-          getStateForPopTo(state, action, getPoppedState) ??
+          getStateForPopTo(state, action, getPoppedState)?.state ??
           getTrueSheetStateForAction(state, action);
 
         return result === undefined ? baseRouter.getStateForAction(state, action, options) : result;

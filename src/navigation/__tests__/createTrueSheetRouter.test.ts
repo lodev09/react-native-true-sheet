@@ -233,6 +233,37 @@ describe('createTrueSheetRouter', () => {
       ]);
     });
 
+    it.each([2, 3])('POP_TO skips sheets being dismissed by pop(%i)', (count) => {
+      const state = makeState([
+        makeRoute('Home'),
+        makeRoute('Details'),
+        makeRoute('Settings'),
+        makeRoute('Details', { key: 'Details-2' }),
+        makeRoute('Profile'),
+      ]);
+      const popped = getStateForAction(state, TrueSheetActions.pop(count))!;
+      const nextState = getStateForAction(
+        popped,
+        TrueSheetActions.popTo('Details', { color: 'red' })
+      )!;
+
+      expect(nextState.routes[2]?.closing).toBe(true);
+      expect(nextState.routes[3]?.params).toBeUndefined();
+      const removed = getStateForAction(nextState, {
+        ...TrueSheetActions.remove(),
+        source: 'Settings-test',
+      });
+      expect(removed?.routes.map((r) => r.key)).toEqual(['Home-test', 'Details-test']);
+      expect(removed?.routes[1]?.params).toEqual({ color: 'red' });
+    });
+
+    it('POP_TO ignores a target that is already closing', () => {
+      const state = makeState([makeRoute('Home'), makeRoute('Details'), makeRoute('Settings')]);
+      const popped = getStateForAction(state, TrueSheetActions.pop(2))!;
+
+      expect(getStateForAction(popped, TrueSheetActions.popTo('Details'))).toBeNull();
+    });
+
     it('POP_TO returns null when the target is not found or not below current', () => {
       const state = makeState([makeRoute('Home'), makeRoute('Details')]);
 

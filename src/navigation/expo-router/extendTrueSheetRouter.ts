@@ -68,8 +68,8 @@ export const extendTrueSheetRouter = (
             return payload?.name && state.routeNames.includes(payload.name) ? { state } : unhandled;
           }
 
-          const getPoppedState = (popAction: TrueSheetActionType) => {
-            const popped = baseRouter.getStateForAction(state, popAction, config);
+          const getPoppedState = (popAction: TrueSheetActionType, popState = state) => {
+            const popped = baseRouter.getStateForAction(popState, popAction, config);
             return popped === unhandled ? undefined : popped.state;
           };
           const navigated = getStateForNavigateToBase(state, action, getPoppedState);
@@ -79,16 +79,9 @@ export const extendTrueSheetRouter = (
             return { state: navigated, affectedRouteKey: navigated.routes[0]?.key };
           }
 
-          let popTargetKey: string | undefined;
-          const poppedTo = getStateForPopTo(state, action, (popAction) => {
-            const popped = getPoppedState(popAction);
-            popTargetKey = popped?.routes[popped.index]?.key;
-            return popped;
-          });
-
-          // The sheet popped to is the destination, as for the base route
+          const poppedTo = getStateForPopTo(state, action, getPoppedState);
           if (poppedTo) {
-            return { state: poppedTo, affectedRouteKey: popTargetKey };
+            return poppedTo;
           }
 
           const result = getTrueSheetStateForAction(state, action);
