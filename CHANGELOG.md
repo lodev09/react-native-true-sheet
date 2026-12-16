@@ -4,6 +4,7 @@
 
 ### 🐛 Bug fixes
 
+- **Android**: Calling `resize()` right after changing the height of `TrueSheetPeek` now moves the sheet directly to the new `peek` height. ([#1110](https://github.com/lodev09/react-native-true-sheet/pull/1110) by [@lodev09](https://github.com/lodev09))
 - `popTo` to a sheet now passes its `params` to that sheet (replaced, or merged with `merge: true`, as for the base route), and goes back to the nearest sheet with that name when the same screen was pushed more than once. ([#1108](https://github.com/lodev09/react-native-true-sheet/pull/1108) by [@sikhunit10](https://github.com/sikhunit10))
 
 ## 4.2.2
