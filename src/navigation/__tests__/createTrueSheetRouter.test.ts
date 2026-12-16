@@ -169,6 +169,101 @@ describe('createTrueSheetRouter', () => {
       expect(nextState?.routes[2]?.closing).toBe(true);
     });
 
+    it('POP_TO passes the params to the target sheet', () => {
+      const state = makeState([
+        makeRoute('Home'),
+        makeRoute('Details', { params: { id: '1' } }),
+        makeRoute('Settings'),
+      ]);
+      const nextState = getStateForAction(
+        state,
+        TrueSheetActions.popTo('Details', { color: 'red' })
+      );
+
+      expect(nextState?.routes[1]?.key).toBe('Details-test');
+      expect(nextState?.routes[1]?.params).toEqual({ color: 'red' });
+      expect(nextState?.index).toBe(2);
+      expect(nextState?.routes[2]?.closing).toBe(true);
+    });
+
+    it('POP_TO merges the params into the target sheet with merge', () => {
+      const state = makeState([
+        makeRoute('Home'),
+        makeRoute('Details', { params: { id: '1' } }),
+        makeRoute('Settings'),
+      ]);
+      const nextState = getStateForAction(
+        state,
+        TrueSheetActions.popTo('Details', { color: 'red' }, { merge: true })
+      );
+
+      expect(nextState?.routes[1]?.params).toEqual({ id: '1', color: 'red' });
+      expect(nextState?.routes[2]?.closing).toBe(true);
+    });
+
+    it('POP_TO without params resets the target sheet params, as for the base route', () => {
+      const state = makeState([
+        makeRoute('Home'),
+        makeRoute('Details', { params: { id: '1' } }),
+        makeRoute('Settings'),
+      ]);
+      const nextState = getStateForAction(state, TrueSheetActions.popTo('Details'));
+
+      expect(nextState?.routes[1]?.params).toBeUndefined();
+      expect(nextState?.routes[2]?.closing).toBe(true);
+    });
+
+    it('POP_TO goes back to the nearest sheet with the target name', () => {
+      const state = makeState([
+        makeRoute('Home'),
+        makeRoute('Details'),
+        makeRoute('Settings'),
+        makeRoute('Details', { key: 'Details-2' }),
+        makeRoute('Profile'),
+      ]);
+      const nextState = getStateForAction(state, TrueSheetActions.popTo('Details'));
+
+      expect(nextState?.index).toBe(4);
+      expect(nextState?.routes.map((r) => r.closing)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      ]);
+    });
+
+    it.each([2, 3])('POP_TO skips sheets being dismissed by pop(%i)', (count) => {
+      const state = makeState([
+        makeRoute('Home'),
+        makeRoute('Details'),
+        makeRoute('Settings'),
+        makeRoute('Details', { key: 'Details-2' }),
+        makeRoute('Profile'),
+      ]);
+      const popped = getStateForAction(state, TrueSheetActions.pop(count))!;
+      const nextState = getStateForAction(
+        popped,
+        TrueSheetActions.popTo('Details', { color: 'red' })
+      )!;
+
+      expect(nextState.routes[2]?.closing).toBe(true);
+      expect(nextState.routes[3]?.params).toBeUndefined();
+      const removed = getStateForAction(nextState, {
+        ...TrueSheetActions.remove(),
+        source: 'Settings-test',
+      });
+      expect(removed?.routes.map((r) => r.key)).toEqual(['Home-test', 'Details-test']);
+      expect(removed?.routes[1]?.params).toEqual({ color: 'red' });
+    });
+
+    it('POP_TO ignores a target that is already closing', () => {
+      const state = makeState([makeRoute('Home'), makeRoute('Details'), makeRoute('Settings')]);
+      const popped = getStateForAction(state, TrueSheetActions.pop(2))!;
+
+      expect(getStateForAction(popped, TrueSheetActions.popTo('Details'))).toBeNull();
+    });
+
     it('POP_TO returns null when the target is not found or not below current', () => {
       const state = makeState([makeRoute('Home'), makeRoute('Details')]);
 

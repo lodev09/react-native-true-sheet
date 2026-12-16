@@ -46,6 +46,8 @@ type SheetRoute = {
 };
 type SheetState = { key: string; index: number; routes: SheetRoute[] };
 
+const isActiveRoute = (route: SheetRoute) => !route.closing && !route.dismissing;
+
 /**
  * Index of the route a `RESIZE` targets: the dispatching screen, else the focused route.
  */
@@ -140,7 +142,7 @@ export const getTrueSheetStateForAction = <State extends SheetState>(
         return null;
       }
 
-      const targetIndex = state.routes.findIndex((r) => r.name === targetName);
+      const targetIndex = state.routes.findIndex((r) => r.name === targetName && isActiveRoute(r));
 
       // Target not found or is the current route
       if (targetIndex === -1 || targetIndex >= state.index) {
@@ -165,7 +167,7 @@ export const getTrueSheetStateForAction = <State extends SheetState>(
       // Remove the route and the routes dismissed with it. A popped route keeps the
       // routes pushed after the pop started: they aren't stacked on it natively.
       const removed = state.routes[routeIndex]!;
-      const isPopped = removed.closing || removed.dismissing;
+      const isPopped = !isActiveRoute(removed);
       const routes = state.routes.filter(
         (route, i) => i < routeIndex || (i > routeIndex && isPopped && !route.dismissing)
       );
@@ -237,6 +239,40 @@ export const getStateForNavigateToBase = <State extends SheetState>(
   )!;
 };
 
+/**
+ * Reduces a `POP_TO` of a sheet below the focused one. The base router picks the target (the
+ * nearest route with that name) and its params, as in a plain `Stack` (`merge`, initial params),
+ * then the sheets above it are dismissed. Returns `undefined` for other actions, or when the base
+ * router doesn't go back to an existing route below the focused one.
+ */
+export const getStateForPopTo = <State extends SheetState>(
+  state: State,
+  action: TrueSheetActionType,
+  getPoppedState: (action: TrueSheetActionType, state: State) => State | null | undefined
+): { state: State; affectedRouteKey: string } | undefined => {
+  if (action.type !== 'POP_TO') {
+    return undefined;
+  }
+
+  // A sheet stays in the stack until REMOVE, but can't receive another popTo while leaving.
+  const routes = state.routes.filter((route, i) => i <= state.index && isActiveRoute(route));
+  const popped = getPoppedState(action, { ...state, routes, index: routes.length - 1 });
+  const target = popped?.routes[popped.index];
+  const targetIndex = state.routes.findIndex((route) => route.key === target?.key);
+
+  if (!target || targetIndex === -1 || targetIndex >= state.index) {
+    return undefined;
+  }
+
+  return {
+    state: getTrueSheetStateForAction(
+      { ...state, routes: state.routes.map((route, i) => (i === targetIndex ? target : route)) },
+      TrueSheetActions.pop(state.routes.length - 1 - targetIndex)
+    )!,
+    affectedRouteKey: target.key,
+  };
+};
+
 export const createTrueSheetRouter =
   (stackRouter: TrueSheetRouterFactory) =>
   (routerOptions: TrueSheetRouterOptions): TrueSheetRouter => {
@@ -260,14 +296,13 @@ export const createTrueSheetRouter =
       },
 
       getStateForAction(state, action, options) {
+        // NAVIGATE and POP_TO never return a partial state
+        const getPoppedState = (popAction: TrueSheetActionType, popState = state) =>
+          baseRouter.getStateForAction(popState, popAction, options) as TrueSheetRouterState | null;
         const result =
-          getStateForNavigateToBase(
-            state,
-            action,
-            // NAVIGATE never returns a partial state
-            (popAction) =>
-              baseRouter.getStateForAction(state, popAction, options) as TrueSheetRouterState | null
-          ) ?? getTrueSheetStateForAction(state, action);
+          getStateForNavigateToBase(state, action, getPoppedState) ??
+          getStateForPopTo(state, action, getPoppedState)?.state ??
+          getTrueSheetStateForAction(state, action);
 
         return result === undefined ? baseRouter.getStateForAction(state, action, options) : result;
       },

@@ -2,6 +2,7 @@ import { TrueSheetActions, type TrueSheetActionType } from '../actions';
 import {
   getResizeRouteIndex,
   getStateForNavigateToBase,
+  getStateForPopTo,
   getTrueSheetStateForAction,
 } from '../createTrueSheetRouter';
 import type { StackRouterFactory, TrueSheetRouterFactory, TrueSheetRouterState } from './types';
@@ -67,14 +68,20 @@ export const extendTrueSheetRouter = (
             return payload?.name && state.routeNames.includes(payload.name) ? { state } : unhandled;
           }
 
-          const navigated = getStateForNavigateToBase(state, action, (popAction) => {
-            const popped = baseRouter.getStateForAction(state, popAction, config);
+          const getPoppedState = (popAction: TrueSheetActionType, popState = state) => {
+            const popped = baseRouter.getStateForAction(popState, popAction, config);
             return popped === unhandled ? undefined : popped.state;
-          });
+          };
+          const navigated = getStateForNavigateToBase(state, action, getPoppedState);
 
           // Expo Router resolves the destination's nested state in the affected route
           if (navigated) {
             return { state: navigated, affectedRouteKey: navigated.routes[0]?.key };
+          }
+
+          const poppedTo = getStateForPopTo(state, action, getPoppedState);
+          if (poppedTo) {
+            return poppedTo;
           }
 
           const result = getTrueSheetStateForAction(state, action);
