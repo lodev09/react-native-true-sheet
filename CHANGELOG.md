@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 🐛 Bug fixes
+
+- `popTo` to a sheet now passes its `params` to that sheet (replaced, or merged with `merge: true`, as for the base route), and goes back to the nearest sheet with that name when the same screen was pushed more than once. ([#1108](https://github.com/lodev09/react-native-true-sheet/pull/1108) by [@sikhunit10](https://github.com/sikhunit10))
+
 ## 4.2.2
 
 ### 🐛 Bug fixes
