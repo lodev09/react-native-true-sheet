@@ -179,7 +179,7 @@ class TrueSheetContentView(private val reactContext: ThemedReactContext) : React
     // screen still detached mid-transition, and nothing else looks for it
     // again. Fabric attaches the view without a layout pass, so look on each
     // frame until one finds it.
-    if (detectedScrollView == null && scrollableHandle > 0 && findViewById<View>(scrollableHandle) is ViewGroup) {
+    if (detectedScrollView == null && findScrollView() != null) {
       delegate?.contentViewScrollViewDidChange()
     }
     val gap = measureScrollBottomGap()

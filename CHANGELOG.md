@@ -7,9 +7,9 @@
 - **iOS**: A `dismiss()` called while a sheet springs back from a swipe now dismisses it, instead of resolving with an "already dismissed" warning and leaving the sheet presented. ([#1105](https://github.com/lodev09/react-native-true-sheet/pull/1105) by [@krisgerhard](https://github.com/krisgerhard))
 - **Android**: Calling `resize()` right after changing the height of `TrueSheetPeek` now moves the sheet directly to the new `peek` height. ([#1110](https://github.com/lodev09/react-native-true-sheet/pull/1110) by [@lodev09](https://github.com/lodev09))
 - **Android**: After a task relaunch, `TrueSheet.present(name)` and the other named methods still find the new root's sheet once the old root unmounts. ([#1106](https://github.com/lodev09/react-native-true-sheet/pull/1106) by [@krisgerhard](https://github.com/krisgerhard))
+- **Android**: You can now drag the sheet from a `ScrollView` even when it attaches after you pass its `scrollableRef`. ([#1113](https://github.com/lodev09/react-native-true-sheet/pull/1113) by [@philiplindberg](https://github.com/philiplindberg))
 - `popTo` to a sheet now passes its `params` to that sheet (replaced, or merged with `merge: true`, as for the base route), and goes back to the nearest sheet with that name when the same screen was pushed more than once. ([#1108](https://github.com/lodev09/react-native-true-sheet/pull/1108) by [@sikhunit10](https://github.com/sikhunit10))
 - `navigate` with `pop: true` and `navigateDeprecated` back to a sheet below the focused one now dismiss the sheets above it, instead of removing them from the navigator at once. ([#1112](https://github.com/lodev09/react-native-true-sheet/pull/1112) by [@sikhunit10](https://github.com/sikhunit10))
-- **Android**: A `scrollableRef` handed while its ScrollView isn't attached under the sheet yet, as by a page of a native stack inside the sheet as it comes into focus during a push or pop, is now set up once the view is attached, so the sheet drags from it again. ([#1113](https://github.com/lodev09/react-native-true-sheet/pull/1113) by [@philiplindberg](https://github.com/philiplindberg))
 
 ## 4.2.2
 
