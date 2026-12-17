@@ -70,10 +70,10 @@ export class ReanimatedTrueSheet extends React.Component<TrueSheetProps, TrueShe
   }
 
   render() {
-    const { children, style, background, backgroundStyle } = this.props;
+    const { children, background, backgroundStyle } = this.props;
     return React.createElement(
       View,
-      { style },
+      this.props,
       React.createElement(TrueSheetBackground, { background, backgroundStyle }),
       this.renderHeader(),
       children,
