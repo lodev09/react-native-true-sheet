@@ -4,6 +4,7 @@ import {
   getStateForNavigateToBase,
   getStateForPopTo,
   getTrueSheetStateForAction,
+  getTrueSheetStateForRouteFocus,
 } from '../createTrueSheetRouter';
 import type { StackRouterFactory, TrueSheetRouterFactory, TrueSheetRouterState } from './types';
 
@@ -98,6 +99,9 @@ export const extendTrueSheetRouter = (
             action.type === 'RESIZE' ? getResizeRouteIndex(state, action) : result.index;
 
           return { state: result, affectedRouteKey: result.routes[affectedIndex]?.key };
+        },
+        getStateForRouteFocus(state: TrueSheetRouterState, key: string): TrueSheetRouterState {
+          return getTrueSheetStateForRouteFocus(state, key);
         },
         actionCreators: TrueSheetActions,
       };

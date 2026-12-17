@@ -537,6 +537,61 @@ describe('createTrueSheetRouter', () => {
     });
   });
 
+  // A navigator nested in a route focuses it when it handles a NAVIGATE, e.g. a tab press
+  describe('getStateForRouteFocus', () => {
+    const router = createRouter();
+
+    const focusRoute = (state: State, key: string) =>
+      router.getStateForRouteFocus(state, key) as State;
+
+    it('dismisses the sheets above the base route instead of removing them', () => {
+      const state = makeState([makeRoute('Home'), makeRoute('Details'), makeRoute('Settings')]);
+      const nextState = focusRoute(state, 'Home-test');
+
+      expect(nextState.routes.map((r) => r.name)).toEqual(['Home', 'Details', 'Settings']);
+      expect(nextState.routes[1]?.closing).toBe(true);
+      expect(nextState.routes[2]?.dismissing).toBe(true);
+      expect(nextState.index).toBe(2);
+
+      const removed = router.getStateForAction(
+        nextState,
+        { ...TrueSheetActions.remove(), source: 'Details-test' },
+        configOptions
+      ) as State;
+      expect(removed.routes.map((r) => r.name)).toEqual(['Home']);
+    });
+
+    it('dismisses the sheets above a sheet below the focused one', () => {
+      const state = makeState([makeRoute('Home'), makeRoute('Details'), makeRoute('Settings')]);
+      const nextState = focusRoute(state, 'Details-test');
+
+      expect(nextState.routes.map((r) => r.name)).toEqual(['Home', 'Details', 'Settings']);
+      expect(nextState.routes[1]?.closing).toBeUndefined();
+      expect(nextState.routes[2]?.closing).toBe(true);
+    });
+
+    it('keeps the sheets dismissing when the base route is focused again', () => {
+      const state = makeState([makeRoute('Home'), makeRoute('Details'), makeRoute('Settings')]);
+      const focused = focusRoute(state, 'Home-test');
+      const focusedAgain = focusRoute(focused, 'Home-test');
+
+      expect(focusedAgain.routes).toEqual(focused.routes);
+      expect(focusedAgain.index).toBe(2);
+    });
+
+    it('returns the state as is for the focused route, a leaving route or an unknown key', () => {
+      const state = makeState([
+        makeRoute('Home'),
+        makeRoute('Details', { closing: true }),
+        makeRoute('Settings', { dismissing: true }),
+      ]);
+
+      expect(focusRoute(state, 'Settings-test')).toBe(state);
+      expect(focusRoute(state, 'Details-test')).toBe(state);
+      expect(focusRoute(state, 'Profile-test')).toBe(state);
+    });
+  });
+
   describe('TrueSheetActions', () => {
     it('creates plain action objects', () => {
       expect(TrueSheetActions.push('Details', { id: 1 })).toEqual({
