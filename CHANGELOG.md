@@ -5,6 +5,7 @@
 ### 🐛 Bug fixes
 
 - **iOS**: A `dismiss()` called while a sheet springs back from a swipe now dismisses it, instead of resolving with an "already dismissed" warning and leaving the sheet presented. ([#1105](https://github.com/lodev09/react-native-true-sheet/pull/1105) by [@krisgerhard](https://github.com/krisgerhard))
+- **iOS**: A parent sheet’s content now fits the new width when you fold or unfold the device and dismiss the sheet above it. ([#1114](https://github.com/lodev09/react-native-true-sheet/pull/1114) by [@lodev09](https://github.com/lodev09))
 - **Android**: Calling `resize()` right after changing the height of `TrueSheetPeek` now moves the sheet directly to the new `peek` height. ([#1110](https://github.com/lodev09/react-native-true-sheet/pull/1110) by [@lodev09](https://github.com/lodev09))
 - **Android**: After a task relaunch, `TrueSheet.present(name)` and the other named methods still find the new root's sheet once the old root unmounts. ([#1106](https://github.com/lodev09/react-native-true-sheet/pull/1106) by [@krisgerhard](https://github.com/krisgerhard))
 - **Android**: You can now drag the sheet from a `ScrollView` even when it attaches after you pass its `scrollableRef`. ([#1113](https://github.com/lodev09/react-native-true-sheet/pull/1113) by [@philiplindberg](https://github.com/philiplindberg))
