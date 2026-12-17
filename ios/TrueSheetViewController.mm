@@ -1192,6 +1192,9 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
     [self.delegate viewControllerWillBlur];
     [self.delegate viewControllerWillDismiss];
+
+    // UIKit can skip the restore layout after a fold or rotation behind a child.
+    [_parentSheetController.viewIfLoaded setNeedsLayout];
     [_parentSheetController.delegate viewControllerWillFocus];
 
     // Restored once the dismiss commits, like UIKit's own keyboard preservation.
