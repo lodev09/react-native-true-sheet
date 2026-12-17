@@ -9,7 +9,7 @@
 - **Android**: After a task relaunch, `TrueSheet.present(name)` and the other named methods still find the new root's sheet once the old root unmounts. ([#1106](https://github.com/lodev09/react-native-true-sheet/pull/1106) by [@krisgerhard](https://github.com/krisgerhard))
 - `popTo` to a sheet now passes its `params` to that sheet (replaced, or merged with `merge: true`, as for the base route), and goes back to the nearest sheet with that name when the same screen was pushed more than once. ([#1108](https://github.com/lodev09/react-native-true-sheet/pull/1108) by [@sikhunit10](https://github.com/sikhunit10))
 - `navigate` with `pop: true` and `navigateDeprecated` back to a sheet below the focused one now dismiss the sheets above it, instead of removing them from the navigator at once. ([#1112](https://github.com/lodev09/react-native-true-sheet/pull/1112) by [@sikhunit10](https://github.com/sikhunit10))
-- **Android**: A `scrollableRef` handed while its ScrollView isn't attached under the sheet yet, as by a page of a native stack inside the sheet as it comes into focus during a push or pop, is now set up once the view is attached, so the sheet drags from it again. ([#PR](https://github.com/lodev09/react-native-true-sheet/pull/PR) by [@philiplindberg](https://github.com/philiplindberg))
+- **Android**: A `scrollableRef` handed while its ScrollView isn't attached under the sheet yet, as by a page of a native stack inside the sheet as it comes into focus during a push or pop, is now set up once the view is attached, so the sheet drags from it again. ([#1113](https://github.com/lodev09/react-native-true-sheet/pull/1113) by [@philiplindberg](https://github.com/philiplindberg))
 
 ## 4.2.2
 
