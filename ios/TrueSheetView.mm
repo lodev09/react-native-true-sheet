@@ -940,6 +940,26 @@ static void TrueSheetRunAfterTransition(UIViewController *controller, dispatch_b
     return;
   }
 
+  // A cancelled swipe keeps isBeingDismissed set while the sheet springs back: try again once it settles
+  id<UIViewControllerTransitionCoordinator> dismissCoordinator =
+    _controller.isBeingDismissed ? _controller.transitionCoordinator : nil;
+  if (dismissCoordinator) {
+    __weak __typeof(self) weakSelf = self;
+    [dismissCoordinator animateAlongsideTransition:nil
+                                        completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+                                          BOOL cancelled = context.isCancelled;
+                                          dispatch_async(dispatch_get_main_queue(), ^{
+                                            __typeof(self) strongSelf = weakSelf;
+                                            if (cancelled && strongSelf) {
+                                              [strongSelf dismissAnimated:animated completion:completion];
+                                            } else if (completion) {
+                                              completion(YES, nil);
+                                            }
+                                          });
+                                        }];
+    return;
+  }
+
   if (_controller.isBeingDismissed || !_controller.isPresented) {
     RCTLogWarn(@"TrueSheet: sheet is already dismissed. No need to dismiss it again.");
 
