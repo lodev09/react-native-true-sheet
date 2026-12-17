@@ -161,6 +161,27 @@ describe('extendTrueSheetRouter', () => {
     expect(result?.state.routes[2]?.closing).toBe(true);
   });
 
+  it('NAVIGATE with pop dismisses the sheets above the target instead of removing them', () => {
+    const { baseRouter, extension } = createExtension('Home');
+    const state = makeState(['Home', 'Details', 'Settings']);
+    const action = {
+      type: 'NAVIGATE',
+      payload: { name: 'Details', params: { color: 'red' }, pop: true },
+    } as unknown as TrueSheetActionType;
+    const details: Route = { key: 'Details-test', name: 'Details', params: { color: 'red' } };
+    baseRouter.getStateForAction.mockReturnValueOnce({
+      state: { ...state, index: 1, routes: [state.routes[0]!, details] },
+      affectedRouteKey: 'Details-test',
+    } as never);
+
+    const result = extension.getStateForAction(state, action, {});
+
+    expect(result?.affectedRouteKey).toBe('Details-test');
+    expect(result?.state.index).toBe(2);
+    expect(result?.state.routes[1]).toBe(details);
+    expect(result?.state.routes[2]?.closing).toBe(true);
+  });
+
   it('ignores PRELOAD, which would present the sheet', () => {
     const { baseRouter, extension } = createExtension('Home');
     const state = makeState(['Home']);

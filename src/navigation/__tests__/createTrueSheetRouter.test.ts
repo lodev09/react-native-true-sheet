@@ -271,6 +271,69 @@ describe('createTrueSheetRouter', () => {
       expect(getStateForAction(state, TrueSheetActions.popTo('Details'))).toBeNull();
     });
 
+    describe('an action that goes back to a sheet', () => {
+      type Action = Parameters<typeof getStateForAction>[1];
+
+      it.each([
+        ['NAVIGATE with pop', CommonActions.navigate('Details', { color: 'red' }, { pop: true })],
+        ['NAVIGATE_DEPRECATED', CommonActions.navigateDeprecated('Details', { color: 'red' })],
+      ])('dismisses the sheets above it for a %s', (_, action) => {
+        const state = makeState([
+          makeRoute('Home'),
+          makeRoute('Details', { params: { id: '1' } }),
+          makeRoute('Settings'),
+          makeRoute('Profile'),
+        ]);
+        const nextState = getStateForAction(state, action as Action);
+
+        expect(nextState?.routes.map((r) => r.key)).toEqual([
+          'Home-test',
+          'Details-test',
+          'Settings-test',
+          'Profile-test',
+        ]);
+        expect(nextState?.routes[1]?.params).toEqual({ color: 'red' });
+        expect(nextState?.index).toBe(3);
+        expect(nextState?.routes[2]?.closing).toBe(true);
+        expect(nextState?.routes[3]?.dismissing).toBe(true);
+      });
+
+      it('skips sheets being dismissed', () => {
+        const state = makeState([
+          makeRoute('Home'),
+          makeRoute('Details'),
+          makeRoute('Settings'),
+          makeRoute('Details', { key: 'Details-2' }),
+          makeRoute('Profile'),
+        ]);
+        const popped = getStateForAction(state, TrueSheetActions.pop(2))!;
+        const nextState = getStateForAction(
+          popped,
+          CommonActions.navigate('Details', { color: 'red' }, { pop: true }) as Action
+        )!;
+
+        expect(nextState.routes).toHaveLength(5);
+        expect(nextState.routes[1]?.params).toEqual({ color: 'red' });
+        expect(nextState.routes[2]?.closing).toBe(true);
+      });
+
+      it('still pushes the sheet again for a NAVIGATE without pop', () => {
+        const state = makeState([makeRoute('Home'), makeRoute('Details'), makeRoute('Settings')]);
+        const nextState = getStateForAction(
+          state,
+          CommonActions.navigate('Details', { color: 'red' }) as Action
+        );
+
+        expect(nextState?.routes.map((r) => r.name)).toEqual([
+          'Home',
+          'Details',
+          'Settings',
+          'Details',
+        ]);
+        expect(nextState?.routes.some((r) => r.closing)).toBe(false);
+      });
+    });
+
     describe('an action to the base route', () => {
       type Action = Parameters<typeof getStateForAction>[1];
 
