@@ -175,6 +175,13 @@ class TrueSheetContentView(private val reactContext: ThemedReactContext) : React
   // An ancestor scroll or Fabric frame update (e.g. a detent resize) can move
   // or resize the viewport without a layout pass.
   private val scrollPositionListener = ViewTreeObserver.OnPreDrawListener {
+    // A handle can arrive while its view isn't under the content yet, as on a
+    // screen still detached mid-transition, and nothing else looks for it
+    // again. Fabric attaches the view without a layout pass, so look on each
+    // frame until one finds it.
+    if (detectedScrollView == null && findScrollView() != null) {
+      delegate?.contentViewScrollViewDidChange()
+    }
     val gap = measureScrollBottomGap()
     if (gap != scrollBottomGap || (detectedScrollView?.height ?: -1) != scrollViewportHeight) {
       updateContentInset(gap)
