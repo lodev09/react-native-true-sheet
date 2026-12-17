@@ -239,18 +239,26 @@ export const getStateForNavigateToBase = <State extends SheetState>(
   )!;
 };
 
+const isPopToAction = (action: TrueSheetActionType) => {
+  const { type, payload } = action as { type: string; payload?: { pop?: boolean } };
+  return (
+    type === 'POP_TO' || type === 'NAVIGATE_DEPRECATED' || (type === 'NAVIGATE' && !!payload?.pop)
+  );
+};
+
 /**
- * Reduces a `POP_TO` of a sheet below the focused one. The base router picks the target (the
- * nearest route with that name) and its params, as in a plain `Stack` (`merge`, initial params),
- * then the sheets above it are dismissed. Returns `undefined` for other actions, or when the base
- * router doesn't go back to an existing route below the focused one.
+ * Reduces an action that goes back to a sheet below the focused one: a `POP_TO`, a `NAVIGATE`
+ * with `pop`, or a `NAVIGATE_DEPRECATED`. The base router picks the target (the nearest route
+ * with that name) and its params, as in a plain `Stack` (`merge`, initial params), then the sheets
+ * above it are dismissed instead of being removed from the state. Returns `undefined` for other
+ * actions, or when the base router doesn't go back to an existing route below the focused one.
  */
 export const getStateForPopTo = <State extends SheetState>(
   state: State,
   action: TrueSheetActionType,
   getPoppedState: (action: TrueSheetActionType, state: State) => State | null | undefined
 ): { state: State; affectedRouteKey: string } | undefined => {
-  if (action.type !== 'POP_TO') {
+  if (!isPopToAction(action)) {
     return undefined;
   }
 
