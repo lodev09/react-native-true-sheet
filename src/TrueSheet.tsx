@@ -362,9 +362,9 @@ export class TrueSheet
     }
   }
 
-  private unregisterInstance(): void {
-    if (this.props.name) {
-      delete TrueSheet.instances[this.props.name];
+  private unregisterInstance(name: string | undefined): void {
+    if (name && TrueSheet.instances[name] === this) {
+      delete TrueSheet.instances[name];
     }
   }
 
@@ -606,7 +606,10 @@ export class TrueSheet
   }
 
   componentDidUpdate(prevProps: TrueSheetProps): void {
-    this.registerInstance();
+    if (prevProps.name !== this.props.name) {
+      this.unregisterInstance(prevProps.name);
+      this.registerInstance();
+    }
     this.updateScrollableHandle();
 
     if (
@@ -639,7 +642,7 @@ export class TrueSheet
   // Unmount intentionally doesn't dismiss a presented sheet. See prepareForRecycle in ios/TrueSheetView.mm.
   componentWillUnmount(): void {
     TrueSheet.mountedInstances.delete(this);
-    this.unregisterInstance();
+    this.unregisterInstance(this.props.name);
     this.removeBackHandler();
     // Don't leave a present waiting on the lazy mount hanging
     this.presentationResolver?.(false);
