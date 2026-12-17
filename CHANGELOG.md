@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 4.2.3
+
 ### 🐛 Bug fixes
 
 - **iOS**: A `dismiss()` called while a sheet springs back from a swipe now dismisses it, instead of resolving with an "already dismissed" warning and leaving the sheet presented. ([#1105](https://github.com/lodev09/react-native-true-sheet/pull/1105) by [@krisgerhard](https://github.com/krisgerhard))
