@@ -615,6 +615,66 @@ describe('TrueSheet', () => {
     });
   });
 
+  describe('Name registry', () => {
+    // A failing toBe between two sheets makes Jest diff their fibers and run out of memory
+    const isRegistered = (name: string, sheet: TrueSheet | null) =>
+      TrueSheet['instances'][name] === sheet;
+
+    it("should keep the replacement's name when the old root's sheet unmounts", async () => {
+      const replacement = createRef<TrueSheet>();
+      const oldRoot = render(<TrueSheet name="replacement-root-test" />);
+      render(<TrueSheet ref={replacement} name="replacement-root-test" lazy={false} />);
+
+      oldRoot.unmount();
+
+      expect(isRegistered('replacement-root-test', replacement.current)).toBe(true);
+      await act(async () => {
+        await expect(TrueSheet.present('replacement-root-test')).resolves.toBeUndefined();
+      });
+    });
+
+    it("should keep the replacement's name when the old root's sheet re-renders before it unmounts", async () => {
+      const replacement = createRef<TrueSheet>();
+      const oldRoot = render(<TrueSheet name="replacement-rerender-test" detents={[0.5]} />);
+      render(<TrueSheet ref={replacement} name="replacement-rerender-test" lazy={false} />);
+
+      oldRoot.rerender(<TrueSheet name="replacement-rerender-test" detents={[0.6]} />);
+
+      expect(isRegistered('replacement-rerender-test', replacement.current)).toBe(true);
+
+      oldRoot.unmount();
+
+      expect(isRegistered('replacement-rerender-test', replacement.current)).toBe(true);
+      await act(async () => {
+        await expect(TrueSheet.present('replacement-rerender-test')).resolves.toBeUndefined();
+      });
+    });
+
+    it('should move the registration when the name changes', async () => {
+      const sheet = createRef<TrueSheet>();
+      const { rerender } = render(<TrueSheet ref={sheet} name="rename-before-test" lazy={false} />);
+
+      rerender(<TrueSheet ref={sheet} name="rename-after-test" lazy={false} />);
+
+      expect(TrueSheet['instances']['rename-before-test']).toBeUndefined();
+      expect(isRegistered('rename-after-test', sheet.current)).toBe(true);
+      await act(async () => {
+        await expect(TrueSheet.present('rename-before-test')).rejects.toThrow('not found');
+        await expect(TrueSheet.present('rename-after-test')).resolves.toBeUndefined();
+      });
+    });
+
+    it("should remove the name when the replacement's sheet unmounts too", () => {
+      const oldRoot = render(<TrueSheet name="replacement-unmounts-test" />);
+      const replacement = render(<TrueSheet name="replacement-unmounts-test" />);
+
+      oldRoot.unmount();
+      replacement.unmount();
+
+      expect(TrueSheet['instances']['replacement-unmounts-test']).toBeUndefined();
+    });
+  });
+
   describe('transitionRef', () => {
     // findNodeHandle passes a number through, standing in for a native tag
     const refTo = (tag: unknown) =>
