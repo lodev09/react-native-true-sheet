@@ -4,7 +4,7 @@
 
 ### 🐛 Bug fixes
 
-- **Android**: Focusing a Jetpack Compose text field in a scrollable sheet, such as one from `@expo/ui`, no longer scrolls the form to its start and hides the field behind the keyboard. ([#0000](https://github.com/lodev09/react-native-true-sheet/pull/0000) by [@philiplindberg](https://github.com/philiplindberg))
+- **Android**: Focusing a Jetpack Compose text field in a scrollable sheet, such as one from `@expo/ui`, no longer scrolls the form to its start and hides the field behind the keyboard. ([#1117](https://github.com/lodev09/react-native-true-sheet/pull/1117) by [@philiplindberg](https://github.com/philiplindberg))
 
 ## 4.2.3
 
