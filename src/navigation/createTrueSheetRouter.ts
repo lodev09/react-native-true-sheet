@@ -281,6 +281,27 @@ export const getStateForPopTo = <State extends SheetState>(
   };
 };
 
+/**
+ * Reduces a route focus, which a navigator nested in a route asks for when it handles a
+ * `NAVIGATE`, e.g. a tab press in the base screen while a sheet is open. `StackRouter` removes the
+ * routes above the focused route from the state, so their sheets would unmount while presented.
+ * They're dismissed instead. Returns the state as is when the route is focused, already leaving,
+ * or not found.
+ */
+export const getTrueSheetStateForRouteFocus = <State extends SheetState>(
+  state: State,
+  key: string
+): State => {
+  const index = state.routes.findIndex((route) => route.key === key);
+  const route = state.routes[index];
+
+  if (!route || index >= state.index || !isActiveRoute(route)) {
+    return state;
+  }
+
+  return getTrueSheetStateForAction(state, TrueSheetActions.pop(state.routes.length - 1 - index))!;
+};
+
 export const createTrueSheetRouter =
   (stackRouter: TrueSheetRouterFactory) =>
   (routerOptions: TrueSheetRouterOptions): TrueSheetRouter => {
@@ -313,6 +334,10 @@ export const createTrueSheetRouter =
           getTrueSheetStateForAction(state, action);
 
         return result === undefined ? baseRouter.getStateForAction(state, action, options) : result;
+      },
+
+      getStateForRouteFocus(state, key) {
+        return getTrueSheetStateForRouteFocus(state, key);
       },
 
       getRehydratedState(partialState, { routeNames, routeParamList, routeGetIdList }) {

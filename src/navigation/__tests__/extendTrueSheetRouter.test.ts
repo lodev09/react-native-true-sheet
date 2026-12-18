@@ -13,6 +13,7 @@ type Extension = {
     action: TrueSheetActionType,
     config: object
   ): { state: TrueSheetRouterState; affectedRouteKey?: string } | null;
+  getStateForRouteFocus(state: TrueSheetRouterState, key: string): TrueSheetRouterState;
   actionCreators: typeof TrueSheetActions;
 };
 
@@ -342,5 +343,28 @@ describe('extendTrueSheetRouter', () => {
 
     expect(result?.affectedRouteKey).toBe('Home-test');
     expect(result?.state.routes.map((r) => r.name)).toEqual(['Home']);
+  });
+
+  it('dismisses the sheets above a route a nested navigator focuses, instead of removing them', () => {
+    const { baseRouter, extension } = createExtension('Home');
+    // The base StackRouter removes the routes above the focused one
+    const delegate = {
+      ...baseRouter,
+      getStateForRouteFocus: (state: TrueSheetRouterState, key: string) => {
+        const index = state.routes.findIndex((route) => route.key === key);
+        return { ...state, index, routes: state.routes.slice(0, index + 1) };
+      },
+    };
+    // extendRouter spreads the extension over the base router
+    const router = { ...delegate, ...extension };
+    const state = router.getStateForRouteFocus(
+      makeState(['Home', 'Details', 'Settings']),
+      'Home-test'
+    );
+
+    expect(state.routes.map((r) => r.name)).toEqual(['Home', 'Details', 'Settings']);
+    expect(state.index).toBe(2);
+    expect(state.routes[1]?.closing).toBe(true);
+    expect(state.routes[2]?.dismissing).toBe(true);
   });
 });
