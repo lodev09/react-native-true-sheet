@@ -55,10 +55,10 @@ export class TrueSheet extends React.Component<TrueSheetProps, TrueSheetState> {
   }
 
   render() {
-    const { children, style, background, backgroundStyle } = this.props;
+    const { children, background, backgroundStyle } = this.props;
     return React.createElement(
       View,
-      { style },
+      this.props,
       React.createElement(TrueSheetBackground, { background, backgroundStyle }),
       this.renderHeader(),
       children,

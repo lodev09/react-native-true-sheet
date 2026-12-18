@@ -65,6 +65,22 @@ describe('TrueSheet Mocks', () => {
       expect(getByText('Content')).toBeDefined();
     });
 
+    it('should pass its props through to the view', () => {
+      const { queryByTestId } = render(
+        <TrueSheet testID="sheet" accessibilityLabel="Sheet" detents={['auto']} style={{ flex: 1 }}>
+          <Text>Content</Text>
+        </TrueSheet>
+      );
+      const sheet = queryByTestId('sheet');
+
+      expect(sheet).not.toBeNull();
+      expect(sheet?.props).toMatchObject({
+        accessibilityLabel: 'Sheet',
+        detents: ['auto'],
+        style: { flex: 1 },
+      });
+    });
+
     it('should call static present method', async () => {
       await TrueSheet.present('test-sheet', 0);
       expect(TrueSheet.present).toHaveBeenCalledWith('test-sheet', 0);
@@ -204,6 +220,18 @@ describe('TrueSheet Mocks', () => {
       );
       expect(getByText('Background')).toBeDefined();
       expect(getByText('Content')).toBeDefined();
+    });
+
+    it('should pass its props through to the view', () => {
+      const { queryByTestId } = render(
+        <ReanimatedTrueSheet testID="sheet" accessibilityLabel="Sheet" detents={['auto']}>
+          <Text>Content</Text>
+        </ReanimatedTrueSheet>
+      );
+      const sheet = queryByTestId('sheet');
+
+      expect(sheet).not.toBeNull();
+      expect(sheet?.props).toMatchObject({ accessibilityLabel: 'Sheet', detents: ['auto'] });
     });
   });
 
