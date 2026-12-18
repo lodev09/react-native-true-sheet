@@ -1,0 +1,1 @@
+declare module './drawer.css';

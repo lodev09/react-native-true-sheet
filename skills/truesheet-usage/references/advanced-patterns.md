@@ -296,6 +296,8 @@ function AnimatedBackdrop() {
 
 ## Web
 
+Touch uses CSS scroll snap. Mouse drags, wheel scrolling and trackpad gestures settle at a detent when the gesture ends. Pass `scrollableRef` so a swipe expands the sheet before scrolling the list.
+
 ### Installation
 
 Web needs the underlying dialog primitives, declared as optional peer dependencies:

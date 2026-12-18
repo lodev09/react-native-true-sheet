@@ -1,6 +1,6 @@
 # Web (mobile Safari / Chrome)
 
-The web sheet (`src/TrueSheet.web.tsx`, vendored vaul in `src/web/vaul`, keyboard fitting in `src/web/keyboard.ts`) is JS only: no build, Metro hot-swaps `src/` edits. Test it in real mobile browsers — iOS Simulator Safari and Android emulator Chrome — since touch drag, the soft keyboard, and the visual viewport behave differently on desktop.
+The web sheet (`src/TrueSheet.web.tsx`, scroll snapping in `src/web/scroll.ts`, keyboard fitting in `src/web/keyboard.ts`) is JS only: no build, Metro hot-swaps `src/` edits. Test it in real mobile browsers — iOS Simulator Safari and Android emulator Chrome — since touch drag, the soft keyboard, and the visual viewport behave differently on desktop.
 
 ## Serve and open
 
@@ -27,8 +27,8 @@ The runtime hooks don't apply: `scripts/sheet-hooks.js` needs class instances (w
     const id = setInterval(() => {
       const vv = window.visualViewport!;
       const drawer =
-        document.activeElement?.closest('[data-vaul-drawer]') ??
-        Array.from(document.querySelectorAll('[data-vaul-drawer]'))
+        document.activeElement?.closest('[data-truesheet-drawer]') ??
+        Array.from(document.querySelectorAll('[data-truesheet-drawer]'))
           .reverse()
           .find((d) => d.getBoundingClientRect().height > 0);
       const r = drawer?.getBoundingClientRect();
@@ -43,7 +43,7 @@ The runtime hooks don't apply: `scripts/sheet-hooks.js` needs class instances (w
   // <Text accessibilityLabel={probe}>{probe}</Text>
   ```
 
-- The index route stays mounted under the expo-router Stack, and its peek sheet keeps an open `[data-vaul-drawer]` with a 0 rect. Never take the first match — use the focused element's drawer or the last non-empty one (as above).
+- The index route stays mounted under the expo-router Stack, and its peek sheet keeps an open `[data-truesheet-drawer]` with a 0 rect. Never take the first match — use the focused element's drawer or the last non-empty one (as above).
 
 ## Viewport and keyboard facts
 

@@ -120,7 +120,8 @@ export function observeSheetLayout({
   const measurementObserver = new ResizeObserver(measure);
   if (measurement) measurementObserver.observe(measurement);
 
-  const restorePadding = () => {
+  const resetScroller = () => {
+    scroller?.removeAttribute('data-truesheet-scrollable');
     if (scroller && scroller.style.paddingBottom === insetPadding) {
       scroller.style.paddingBottom = originalPadding;
     }
@@ -131,8 +132,9 @@ export function observeSheetLayout({
     const content = getContent();
     const nextScroller = getScrollable();
     if (nextScroller !== scroller) {
-      restorePadding();
+      resetScroller();
       scroller = nextScroller;
+      scroller?.setAttribute('data-truesheet-scrollable', '');
       insetPadding = '';
     }
     if (
@@ -205,7 +207,7 @@ export function observeSheetLayout({
       mutationObserver.disconnect();
       resizeObserver.disconnect();
       measurementObserver.disconnect();
-      restorePadding();
+      resetScroller();
       layout.style.removeProperty(FOOTER_INSET);
       measurement?.remove();
     },

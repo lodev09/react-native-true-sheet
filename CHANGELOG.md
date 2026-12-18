@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 💡 Others
+
+- **Web**: Sheets now use CSS scroll snap for touch and smooth scrolling after mouse drags, wheel and trackpad gestures. Updated the web guide and `truesheet-usage` skill.
+
 ## 4.2.3
 
 ### 🐛 Bug fixes

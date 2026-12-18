@@ -1,0 +1,125 @@
+[data-truesheet-wrapper] {
+  position: fixed;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+/* Mobile browsers need the scrollport itself to accept touches. Clip its hit
+   area so the page stays interactive behind an undimmed sheet. */
+[data-truesheet-scroll] {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  clip-path: inset(
+    calc(100% - var(--truesheet-reveal)) 0
+      clamp(0px, var(--truesheet-reveal) - var(--sheet-min), var(--sheet-gap))
+  );
+  scroll-snap-type: y mandatory;
+  overflow-x: hidden;
+  overflow-anchor: none;
+  overscroll-behavior-y: contain;
+  scrollbar-width: none;
+}
+
+[data-truesheet-snap] {
+  top: 0;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  scroll-snap-align: start;
+}
+
+/* The scroll range is independent of the card. Keep both card edges in
+   the same frame even when the compositor scrolls ahead of layout. */
+[data-truesheet-scroll='live']::after {
+  content: '';
+  display: block;
+  height: calc(var(--sheet-max) + var(--sheet-gap) - var(--sheet-base));
+}
+
+[data-truesheet-track] {
+  position: sticky;
+  top: 0;
+  height: 100%;
+  overflow: clip;
+}
+
+[data-truesheet-size] {
+  position: absolute;
+  inset: calc(100% - var(--truesheet-reveal)) 0 var(--sheet-gap);
+  min-height: var(--sheet-min);
+}
+
+[data-truesheet-handle]::before {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}
+
+[data-truesheet-overlay] {
+  touch-action: none;
+}
+
+[data-truesheet-wrapper][data-open='true'][data-animated='true'] {
+  animation: truesheet-enter var(--sheet-transition);
+}
+
+[data-truesheet-wrapper][data-open='false'] {
+  animation: truesheet-exit var(--sheet-transition) forwards;
+}
+
+[data-truesheet-overlay][data-open='true'][data-animated='true'] {
+  animation: truesheet-fade-in var(--sheet-transition);
+}
+
+[data-truesheet-overlay][data-open='false'] {
+  animation: truesheet-fade-out var(--sheet-transition) forwards;
+}
+
+@keyframes truesheet-enter {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes truesheet-exit {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes truesheet-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes truesheet-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@supports (height: 100dvh) {
+  [data-truesheet-wrapper] {
+    --sheet-viewport: 100dvh;
+  }
+}
+
+[data-truesheet-scroll-locked] [data-truesheet-scrollable] {
+  overflow-y: hidden !important;
+}
+
+@media (pointer: fine) {
+  /* A wheel tick can start snapping before the wheel listener runs. */
+  [data-truesheet-scroll] {
+    scroll-snap-type: none;
+  }
+  [data-truesheet-handle] {
+    cursor: grab;
+  }
+  [data-truesheet-drawer] {
+    user-select: none;
+  }
+}

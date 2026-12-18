@@ -2,8 +2,12 @@
 import { useEffect, useState } from 'react';
 
 import { FOOTER_INSET } from './layout';
-import { getScrollParent } from './vaul/use-prevent-scroll';
-import type { KeyboardViewport } from './vaul/types';
+
+export interface KeyboardViewport {
+  top: number;
+  height: number;
+  layoutHeight: number;
+}
 
 // Subpixel tolerance between the visual and layout viewport heights
 const VIEWPORT_EPSILON = 1;
@@ -42,8 +46,22 @@ export function useKeyboardViewport(enabled: boolean): KeyboardViewport | undefi
       return undefined;
     }
 
+    // After a swipe hides Chrome's toolbar, focusing an input brings it back.
+    // Chrome can include the toolbar in both visualViewport.height and 100svh
+    // while the keyboard is up. The growth of 100svh is the occluded strip.
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;visibility:hidden;height:100svh;pointer-events:none';
+    document.body.appendChild(probe);
+    let smallHeight = probe.offsetHeight;
+    let width = window.innerWidth;
     const update = () => {
       const next = readKeyboardViewport();
+      if (!next || width !== window.innerWidth) {
+        smallHeight = probe.offsetHeight;
+        width = window.innerWidth;
+      } else {
+        next.height -= Math.max(0, probe.offsetHeight - smallHeight);
+      }
       setViewport((current) => (isSameViewport(current, next) ? current : next));
     };
 
@@ -52,6 +70,7 @@ export function useKeyboardViewport(enabled: boolean): KeyboardViewport | undefi
     vv.addEventListener('scroll', update);
     window.addEventListener('resize', update);
     return () => {
+      probe.remove();
       vv.removeEventListener('resize', update);
       vv.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
@@ -69,8 +88,15 @@ export function useKeyboardViewport(enabled: boolean): KeyboardViewport | undefi
 export function revealFocusedElement(container: HTMLElement) {
   const focused = document.activeElement;
   if (!(focused instanceof HTMLElement) || !container.contains(focused)) return;
-  const scroller = getScrollParent(focused);
-  if (!container.contains(scroller)) return;
+  let scroller = focused.parentElement;
+  while (
+    scroller &&
+    scroller !== container &&
+    !/auto|scroll/.test(getComputedStyle(scroller).overflowY)
+  ) {
+    scroller = scroller.parentElement;
+  }
+  if (!scroller || scroller === container) return;
   const footerInset = parseFloat(getComputedStyle(scroller).getPropertyValue(FOOTER_INSET)) || 0;
   const overflow =
     focused.getBoundingClientRect().bottom -

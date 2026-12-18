@@ -4,10 +4,10 @@ import { PixelRatio } from 'react-native';
 import { TrueSheet } from '../TrueSheet.web';
 import { TrueSheetProvider, useTrueSheet } from '../TrueSheetProvider.web';
 import type { SheetDetent, TrueSheetMethods, TrueSheetStaticMethods } from '../TrueSheet.types';
-import { Drawer } from '../web/vaul';
+import { Drawer } from '../web/drawer';
 import { useIsHydrated } from '../web/hydration';
 
-jest.mock('../web/vaul', () => {
+jest.mock('../web/drawer', () => {
   const React = require('react');
   const Content = React.forwardRef((props: object, ref: unknown) =>
     React.createElement('div', { ...props, ref })

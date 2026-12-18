@@ -1,0 +1,316 @@
+import { act, render, renderHook } from '@testing-library/react-native';
+import { PixelRatio } from 'react-native';
+import { Drawer, type DrawerState } from '../web/drawer';
+import { closestIndex, getDetentGeometry } from '../web/detents';
+import { useIsHydrated } from '../web/hydration';
+import { useKeyboardViewport } from '../web/keyboard';
+import { useSheetScroll } from '../web/scroll';
+
+jest.mock('../web/drawer.css', () => ({}));
+jest.mock('../web/hydration', () => ({ useIsHydrated: jest.fn(() => true) }));
+jest.mock('react-dom', () => ({ createPortal: jest.fn() }), { virtual: true });
+jest.mock('@radix-ui/react-dialog', () => ({
+  Root: ({ children }: { children: React.ReactNode }) => children,
+  Content: 'dialog',
+}));
+jest.mock('@radix-ui/react-presence', () => ({
+  Presence: ({ children }: { children: React.ReactNode }) => children,
+}));
+
+const options = { gap: 0, contentHeight: 300, peekHeight: 96 };
+
+it('excludes the returning Chrome toolbar when the keyboard opens after a swipe', () => {
+  const probe = { style: {}, offsetHeight: 864, remove: jest.fn() };
+  const root = { clientHeight: 864 };
+  const viewport = {
+    height: 864,
+    offsetTop: 0,
+    scale: 1,
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+  };
+  const { document, visualViewport, addEventListener, removeEventListener } = window;
+  Object.assign(window, {
+    document: {
+      body: { appendChild: jest.fn() },
+      documentElement: root,
+      createElement: () => probe,
+    },
+    visualViewport: viewport,
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+  });
+  try {
+    const { result, unmount } = renderHook(() => useKeyboardViewport(true));
+    const resize = viewport.addEventListener.mock.calls.find(([name]) => name === 'resize')![1];
+    root.clientHeight = 944;
+    viewport.height = 944;
+    act(() => resize());
+    expect(result.current).toBeUndefined();
+
+    probe.offsetHeight = 944;
+    viewport.height = 568;
+    viewport.offsetTop = 376;
+    act(() => resize());
+    expect(result.current).toEqual({ top: 376, height: 488, layoutHeight: 944 });
+    unmount();
+    expect(probe.remove).toHaveBeenCalled();
+  } finally {
+    Object.assign(window, { document, visualViewport, addEventListener, removeEventListener });
+  }
+});
+
+describe('web detent geometry', () => {
+  it('retains fractional heights above the keyboard and caps the visible sheet', () => {
+    const points = [0.4, 1, 'auto', 'peek'] as const;
+    expect(getDetentGeometry([...points], 1000, options).positions).toEqual([600, 0, 700, 904]);
+    expect(
+      getDetentGeometry([...points], 1000, {
+        ...options,
+        keyboardViewport: { top: 100, height: 600, layoutHeight: 1000 },
+      }).positions
+    ).toEqual([200, 0, 300, 504]);
+  });
+
+  it('reserves the detached gap and keeps the active index at coincident stops', () => {
+    const { positions } = getDetentGeometry([0.5, 'auto', 1], 1000, {
+      ...options,
+      gap: 20,
+      maxContentHeight: 400,
+    });
+    expect(positions).toEqual([580, 680, 580]);
+    expect(closestIndex(positions, 580, 2)).toBe(2);
+    expect(closestIndex(positions, 680, 2)).toBe(1);
+  });
+
+  it('rounds toward the larger sheet without dropping an exact device pixel', () => {
+    const scale = jest.spyOn(PixelRatio, 'get').mockReturnValue(3);
+    try {
+      expect(getDetentGeometry([0.5005], 1000, options).positions).toEqual([1498 / 3]);
+      expect(getDetentGeometry(['auto'], 1402 / 3, options).positions).toEqual([502 / 3]);
+    } finally {
+      scale.mockRestore();
+    }
+  });
+});
+
+function drawerState(): DrawerState {
+  return {
+    ...options,
+    open: true,
+    index: 0,
+    activeSnapPoint: 0.3,
+    snapPoints: [0.3, 0.6, 1],
+    dimmed: true,
+    fadeFromIndex: 1,
+    initialAnimated: false,
+    animated: false,
+    draggable: true,
+    dismissible: true,
+    dismissThreshold: 'half',
+    onDismiss: jest.fn(),
+    onDismissAttempt: jest.fn(),
+    onPositionChange: jest.fn(),
+    onDrag: jest.fn(),
+    onRelease: jest.fn(),
+    setActiveSnapPoint: jest.fn(),
+    overlay: { current: null },
+    children: null,
+  };
+}
+
+describe('web drawer', () => {
+  beforeEach(() => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1000 });
+  });
+
+  const sheet = (state: DrawerState) => (
+    <Drawer.Root {...state}>
+      <Drawer.Overlay style={{}} />
+      <Drawer.Content style={{}}>
+        <Drawer.Handle style={{}} />
+      </Drawer.Content>
+    </Drawer.Root>
+  );
+
+  it('places the card in CSS until hydration and preserves the initial animation setting', () => {
+    const state = drawerState();
+    (useIsHydrated as jest.Mock).mockReturnValue(false);
+    const result = render(sheet(state));
+    const wrapper = () => result.UNSAFE_root.findByProps({ 'data-truesheet-wrapper': '' }).props;
+    const reveal = (phase: string) =>
+      result.UNSAFE_root.findByProps({ 'data-truesheet-scroll': phase }).props.style[
+        '--truesheet-reveal'
+      ];
+    expect(reveal('server')).toContain('var(--sheet-viewport, 100vh)');
+    expect(wrapper()['data-animated']).toBe(false);
+    (useIsHydrated as jest.Mock).mockReturnValue(true);
+    result.rerender(sheet(state));
+    expect(wrapper()['data-animated']).toBe(false);
+    expect(reveal('live')).toBe('300px');
+    result.rerender(sheet({ ...state, open: false }));
+    result.rerender(sheet(state));
+    expect(wrapper()['data-animated']).toBe(true);
+  });
+
+  it('passes taps through below the dim detent and collapses a locked sheet on a dim tap', () => {
+    const state = drawerState();
+    const result = render(sheet(state));
+    const overlay = () => result.UNSAFE_root.findByProps({ 'data-truesheet-overlay': '' }).props;
+    expect(overlay().style.pointerEvents).toBe('none');
+    result.rerender(sheet({ ...state, activeSnapPoint: 1, dismissible: false }));
+    expect(overlay().style.pointerEvents).toBe('auto');
+    overlay().onClick();
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.3);
+    expect(state.onDismiss).not.toHaveBeenCalled();
+  });
+});
+
+describe('web scroll snapping', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  function setup() {
+    const events: Record<string, (event: object) => void> = {};
+    const node = {
+      addEventListener: (name: string, handler: (event: object) => void) => {
+        events[name] = handler;
+      },
+      getAnimations: () => [],
+    };
+    Object.assign(window, { addEventListener: node.addEventListener });
+    const scroller = {
+      ...node,
+      clientHeight: 1000,
+      scrollTop: 0,
+      parentElement: node,
+      querySelector: () => ({
+        ...node,
+        getBoundingClientRect: () => ({ top: 1000 - scroller.scrollTop }),
+      }),
+      style: { setProperty: jest.fn(), scrollSnapType: '' },
+      setPointerCapture: jest.fn(),
+      scrollTo: jest.fn(({ top }: ScrollToOptions) => {
+        scroller.scrollTop = top!;
+      }),
+    };
+    const state = drawerState();
+    const overlay = { style: { opacity: '' } };
+    state.overlay.current = overlay as HTMLDivElement;
+    const result = renderHook(
+      (props: DrawerState) =>
+        useSheetScroll(scroller as unknown as HTMLDivElement, props, [300, 600, 1000], 0),
+      { initialProps: state }
+    );
+    const fire = (type: string, timeStamp = 0, event = {}) =>
+      act(() => events[type]!({ type, timeStamp, ...event }));
+    return { scroller, state, overlay, fire, ...result };
+  }
+
+  it('observes native scrolling and reports the settled detent once', () => {
+    const { scroller, fire, state, overlay } = setup();
+    expect(scroller.scrollTop).toBe(300);
+    fire('touchstart');
+    scroller.scrollTop = 450;
+    fire('scroll');
+    expect(state.onDrag).toHaveBeenCalledTimes(1);
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(550);
+    expect(overlay.style.opacity).toBe('0.5');
+    expect(scroller.style.setProperty).toHaveBeenCalledWith('--truesheet-reveal', '450px');
+    fire('touchend', 300);
+    expect(state.onRelease).toHaveBeenCalledTimes(1);
+    scroller.scrollTop = 600;
+    fire('scroll');
+    fire('scrollend');
+    act(() => jest.advanceTimersByTime(200));
+    expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
+  });
+
+  it('does not emit a drag or select intermediate stops during resize', () => {
+    const { scroller, state, rerender, fire } = setup();
+    rerender({ ...state, index: 2 });
+    expect(scroller.scrollTo).toHaveBeenLastCalledWith({ top: 1000, behavior: 'smooth' });
+    scroller.scrollTop = 600;
+    fire('scroll');
+    fire('scrollend');
+    expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
+    expect(state.onDrag).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { distance: 80, index: 0, top: 300 },
+    { distance: 200, index: 1, top: 600 },
+  ])(
+    'animates a mouse release to detent $index before restoring snap',
+    ({ distance, index, top }) => {
+      const { scroller, state, fire, rerender } = setup();
+      fire('pointerdown', 0, {
+        pointerType: 'mouse',
+        button: 0,
+        clientY: 700,
+        target: { closest: () => null },
+      });
+      fire('pointermove', 500, { clientY: 700 - distance, pointerId: 1 });
+      fire('scroll');
+      fire('pointerup', 600, { clientY: 700 - distance });
+      expect(scroller.style.scrollSnapType).toBe('none');
+      expect(state.onRelease).toHaveBeenCalledTimes(1);
+      if (index) {
+        expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
+        rerender({ ...state, index });
+      }
+      expect(scroller.scrollTo).toHaveBeenLastCalledWith({ top, behavior: 'smooth' });
+      expect(scroller.style.scrollSnapType).toBe('none');
+      fire('scrollend');
+      expect(scroller.style.scrollSnapType).toBe('');
+    }
+  );
+
+  it('settles a wheel gesture once, even when each tick emits scrollend', () => {
+    const { scroller, state, fire } = setup();
+    for (let i = 0; i < 3; i++) {
+      fire('wheel', i * 40, { deltaY: 30 });
+      scroller.scrollTop += 30;
+      fire('scroll');
+      fire('scrollend');
+      act(() => jest.advanceTimersByTime(40));
+    }
+    expect(scroller.style.scrollSnapType).toBe('none');
+    expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
+    act(() => jest.advanceTimersByTime(120));
+    expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
+  });
+
+  it.each([
+    { threshold: 'half', distance: 80, dismiss: false },
+    { threshold: 'half', distance: 151, dismiss: true },
+    { threshold: 'short', distance: 80, dismiss: true },
+  ] as const)(
+    'checks $threshold dismissal after a slow $distance px drag',
+    ({ threshold, distance, dismiss }) => {
+      const { scroller, state, fire, rerender } = setup();
+      rerender({ ...state, dismissThreshold: threshold });
+      fire('touchstart');
+      scroller.scrollTop -= distance;
+      fire('scroll');
+      fire('touchend', 1000);
+      expect(state.onDismiss).toHaveBeenCalledTimes(Number(dismiss));
+    }
+  );
+
+  it('reports a single blocked dismissal on release', () => {
+    const { scroller, state, fire, rerender } = setup();
+    rerender({ ...state, dismissible: false });
+    fire('touchstart');
+    scroller.scrollTop -= 30;
+    fire('scroll');
+    fire('scroll');
+    fire('touchend', 100);
+    expect(state.onDismissAttempt).toHaveBeenCalledTimes(1);
+    expect(state.onDismiss).not.toHaveBeenCalled();
+  });
+});
