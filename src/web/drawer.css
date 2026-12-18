@@ -5,6 +5,13 @@
   pointer-events: none;
 }
 
+/* Follows the drawer's stacking transform so the clipped hit area moves with it. */
+@property --sheet-shift {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* Mobile browsers need the scrollport itself to accept touches. Clip its hit
    area so the page stays interactive behind an undimmed sheet. */
 [data-truesheet-scroll] {
@@ -12,14 +19,19 @@
   inset: 0;
   pointer-events: auto;
   clip-path: inset(
-    calc(100% - var(--truesheet-reveal)) 0
+    calc(100% - var(--truesheet-reveal) + var(--sheet-shift, 0px)) 0
       clamp(0px, var(--truesheet-reveal) - var(--sheet-min), var(--sheet-gap))
   );
+  transition: --sheet-shift var(--sheet-transition);
   scroll-snap-type: y mandatory;
   overflow-x: hidden;
   overflow-anchor: none;
   overscroll-behavior-y: contain;
   scrollbar-width: none;
+}
+
+[data-truesheet-scroll]::-webkit-scrollbar {
+  display: none;
 }
 
 [data-truesheet-snap] {

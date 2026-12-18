@@ -926,11 +926,18 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       parentWrapper.style.clipPath = next;
     };
 
+    // The scroller's hit area is clipped separately from the drawer, so it shifts along.
+    const scroller = parent.closest<HTMLElement>('[data-truesheet-scroll]');
+    const setShift = (shift: number) => {
+      parent.style.transition = transition;
+      parent.style.transform = shift ? `translateY(${shift}px)` : '';
+      scroller?.style.setProperty('--sheet-shift', `${shift}px`);
+    };
+
     if (descendants.length === 0) {
       if (!wasCascadedRef.current) return;
       wasCascadedRef.current = false;
-      parent.style.transition = transition;
-      parent.style.transform = '';
+      setShift(0);
       setClip(CLIP_NONE);
       return;
     }
@@ -986,8 +993,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
           ? 0
           : Math.max(0, readTop(child) + readShift(child) - parentSnap);
       if (Math.abs(readShift(parent) - shift) < 0.5) return;
-      parent.style.transition = transition;
-      parent.style.transform = shift ? `translateY(${shift}px)` : '';
+      setShift(shift);
     };
 
     const raf = requestAnimationFrame(apply);
@@ -1352,7 +1358,13 @@ const moveLayer = (container: HTMLElement, layer: HTMLElement, before: Element |
     return;
   }
   const focused = document.activeElement;
+  // The sheet's position is its scroll offset
+  const scrolled = Array.from(
+    layer.querySelectorAll<HTMLElement>('[data-truesheet-scroll]'),
+    (node) => [node, node.scrollTop] as const
+  );
   container.insertBefore(layer, before);
+  for (const [node, top] of scrolled) node.scrollTop = top;
   if (focused instanceof HTMLElement && layer.contains(focused)) {
     focused.focus({ preventScroll: true });
   }
@@ -1495,6 +1507,8 @@ const sizedLayoutStyle: React.CSSProperties = {
   flexDirection: 'column',
   boxSizing: 'border-box',
   paddingBottom: 'inherit',
+  // Keep content z-indexes below the absolute footer, as on native
+  isolation: 'isolate',
 };
 
 const contentStyle = { flexShrink: 1, minHeight: 0 } as const;

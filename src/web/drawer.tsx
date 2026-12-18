@@ -89,7 +89,6 @@ function Overlay({ style }: { style: CSSProperties }) {
     animated,
     dismissible,
     onDismiss,
-    onDismissAttempt,
     setActiveSnapPoint,
     snapPoints,
   } = useContext(Context)!;
@@ -113,7 +112,6 @@ function Overlay({ style }: { style: CSSProperties }) {
         onClick={() => {
           if (dismissible) onDismiss();
           else if (fadeFromIndex > 0) setActiveSnapPoint(snapPoints[fadeFromIndex - 1]!);
-          else onDismissAttempt();
         }}
       />
     </Presence>

@@ -3,6 +3,9 @@ import type { DrawerState } from './drawer';
 import { closestIndex } from './detents';
 import { revealFocusedElement } from './keyboard';
 
+const EDITABLE = 'input,textarea,select,[contenteditable]:not([contenteditable="false"])';
+const SCROLL_KEYS = new Set([' ', 'PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown']);
+
 export function useSheetScroll(
   scroller: HTMLDivElement | null,
   drawerState: DrawerState,
@@ -31,7 +34,8 @@ export function useSheetScroll(
     let touch: { offset: number; time: number } | undefined;
     let dragging = false;
     let attempted = false;
-    let mouse: { y: number; offset: number; time: number } | undefined;
+    let kept = false;
+    let mouse: { x: number; y: number; offset: number; time: number } | undefined;
     let wheelStart: number | undefined;
     let suppressClick = false;
 
@@ -49,7 +53,7 @@ export function useSheetScroll(
       const overlay = state.overlay.current;
       if (overlay) {
         const end = points[state.fadeFromIndex]!;
-        const start = points[state.fadeFromIndex - 1] ?? 0;
+        const start = points[state.fadeFromIndex - 1] ?? -base;
         const progress =
           end > start
             ? (offset - start) / (end - start)
@@ -106,6 +110,18 @@ export function useSheetScroll(
       }
     };
 
+    // Velocity is in px/ms toward the hidden position.
+    const dismissOnRelease = (velocity: number) => {
+      const { state, points, base } = current.current;
+      const below = points[0]! - scroller.scrollTop;
+      if (!state.dismissible || below <= 0) return false;
+      const short = state.dismissThreshold === 'short';
+      const distance = short ? 56 : (points[0]! + base - state.gap) / 2;
+      if (below <= distance && velocity <= (short ? 0.125 : 0.4)) return false;
+      state.onDismiss();
+      return true;
+    };
+
     const finish = () => {
       if (touch || mouse) return;
       window.clearTimeout(timer);
@@ -117,6 +133,9 @@ export function useSheetScroll(
       const offset = scroller.scrollTop;
       const start = wheelStart;
       wheelStart = undefined;
+      // A touch release already decided to keep the sheet. Momentum can still snap to the hidden marker.
+      const decided = kept;
+      kept = false;
       // Ignore scrollend from a previous scroll interrupted by a programmatic resize.
       if (moving.current) {
         if (Math.abs(offset - points[state.index]!) <= 1) {
@@ -125,9 +144,7 @@ export function useSheetScroll(
         }
         return;
       }
-      if (state.dismissible && offset < Math.min(...points) / 2) {
-        state.onDismiss();
-      } else {
+      if (decided || !dismissOnRelease(0)) {
         const delta = start == null ? 0 : offset - start;
         settle(Math.abs(delta) >= 56 ? Math.sign(delta) : 0);
       }
@@ -144,12 +161,12 @@ export function useSheetScroll(
       const { state, points } = current.current;
       if (!state.open || !points.length || !scroller.clientHeight) return;
       update();
-      if (!moving.current && state.draggable && (touch || mouse)) {
-        dragging = true;
-        state.onDrag();
-        if (!state.dismissible && points[0]! - scroller.scrollTop >= 24 && !attempted) {
-          attempted = true;
+      if (!moving.current && state.draggable && (touch || mouse || wheelStart != null)) {
+        if (touch || mouse) {
+          dragging = true;
+          state.onDrag();
         }
+        if (!state.dismissible && points[0]! - scroller.scrollTop >= 24) attempted = true;
       }
       scheduleFinish();
     };
@@ -160,41 +177,61 @@ export function useSheetScroll(
       touch = { offset: scroller.scrollTop, time: event.timeStamp };
       moving.current = false;
       attempted = false;
-    };
-    const dismissOnRelease = (start: { offset: number; time: number }, time: number) => {
-      const { state, points, base } = current.current;
-      const below = points[0]! - scroller.scrollTop;
-      if (!state.dismissible || below <= 0) return false;
-      const velocity = (start.offset - scroller.scrollTop) / Math.max(1, time - start.time);
-      const short = state.dismissThreshold === 'short';
-      const distance = short ? 56 : (points[0]! + base - state.gap) / 2;
-      if (below <= distance && velocity <= (short ? 0.125 : 0.4)) return false;
-      state.onDismiss();
-      return true;
+      kept = false;
     };
     const endTouch = (event: TouchEvent) => {
       const start = touch;
       touch = undefined;
       const dragged = dragging;
       release();
-      if (dragged && start && event.type === 'touchend' && dismissOnRelease(start, event.timeStamp))
-        return;
+      if (dragged && start && event.type === 'touchend') {
+        const velocity =
+          (start.offset - scroller.scrollTop) / Math.max(1, event.timeStamp - start.time);
+        if (dismissOnRelease(velocity)) return;
+        kept = true;
+      }
       if (dragged) scheduleFinish();
     };
 
     // Desktop browsers don't pan overflow containers on a mouse drag.
     const startMouse = (event: PointerEvent) => {
       suppressClick = false;
-      if (event.pointerType !== 'mouse' || event.button !== 0 || !current.current.state.draggable)
+      if (
+        event.defaultPrevented ||
+        event.pointerType !== 'mouse' ||
+        event.button !== 0 ||
+        !current.current.state.draggable
+      )
         return;
-      if ((event.target as Element).closest('input,textarea,select,[contenteditable=true]')) return;
-      mouse = { y: event.clientY, offset: scroller.scrollTop, time: event.timeStamp };
+      const pressed = event.target as HTMLElement;
+      if (pressed.closest(EDITABLE)) return;
+      // A press on an inner scrollbar
+      if (
+        pressed.clientWidth &&
+        (event.offsetX > pressed.clientWidth || event.offsetY > pressed.clientHeight)
+      )
+        return;
+      mouse = {
+        x: event.clientX,
+        y: event.clientY,
+        offset: scroller.scrollTop,
+        time: event.timeStamp,
+      };
     };
     const moveMouse = (event: PointerEvent) => {
       if (!mouse) return;
       const delta = mouse.y - event.clientY;
       if (!suppressClick) {
-        if (Math.abs(delta) < 4) return;
+        const dx = event.clientX - mouse.x;
+        if (Math.abs(delta) < 4 && Math.abs(dx) < 4) return;
+        // Leave horizontal drags and pointers already captured to the content
+        if (
+          Math.abs(dx) > Math.abs(delta) ||
+          (event.target as Element).hasPointerCapture(event.pointerId)
+        ) {
+          endMouse(event);
+          return;
+        }
         suppressClick = true;
         wheelStart = undefined;
         moving.current = false;
@@ -213,7 +250,7 @@ export function useSheetScroll(
       }
       const velocity = (start.y - event.clientY) / Math.max(1, event.timeStamp - start.time);
       release();
-      if (dismissOnRelease(start, event.timeStamp)) return;
+      if (dismissOnRelease(-velocity)) return;
       settle(Math.abs(velocity) > 0.4 ? Math.sign(velocity) : 0);
     };
 
@@ -222,6 +259,25 @@ export function useSheetScroll(
       suppressClick = false;
       event.preventDefault();
       event.stopPropagation();
+    };
+    // Keyboard scrolling would resize or dismiss the sheet. Inner scroll views keep it.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (!SCROLL_KEYS.has(event.key)) return;
+      const focused = event.target as HTMLElement;
+      if (focused.closest(event.key === ' ' ? `${EDITABLE},button,summary` : EDITABLE)) return;
+      for (
+        let node: HTMLElement | null = focused;
+        node && node !== scroller;
+        node = node.parentElement
+      ) {
+        if (
+          node.scrollHeight > node.clientHeight &&
+          /auto|scroll/.test(getComputedStyle(node).overflowY)
+        )
+          return;
+      }
+      event.preventDefault();
     };
     const onWheel = (event: WheelEvent) => {
       if (!event.deltaY || event.ctrlKey || mouse || !current.current.state.draggable) return;
@@ -250,6 +306,7 @@ export function useSheetScroll(
     window.addEventListener('pointerup', endMouse, { signal });
     window.addEventListener('pointercancel', endMouse, { signal });
     scroller.addEventListener('click', onClick, { capture: true, signal });
+    scroller.addEventListener('keydown', onKeyDown, { signal });
     wrapper.addEventListener('animationstart', startTracking, { signal });
     wrapper.addEventListener('transitionrun', startTracking, { signal });
     frame = requestAnimationFrame(trackAnimation);

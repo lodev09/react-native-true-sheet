@@ -35,6 +35,9 @@ class MockElement {
     return [];
   }
   appendChild() {}
+  querySelectorAll(): unknown[] {
+    return [];
+  }
 }
 
 const backgrounds = [null, '#123456', { color: '#abcdef' }];
@@ -495,9 +498,13 @@ describe('web server rendering', () => {
       useEffect(() => mounts(), []);
       return null;
     };
+    // Re-inserting a node without moveBefore resets its scroll offset, the sheet's position
+    const scroller = { scrollTop: 500 };
     const container = Object.assign(new MockElement(), {
       children: [],
-      insertBefore: jest.fn(),
+      insertBefore: jest.fn(() => {
+        scroller.scrollTop = 0;
+      }),
       setAttribute: jest.fn(),
     });
     global.document = {
@@ -509,6 +516,7 @@ describe('web server rendering', () => {
     const createNodeMock = ({ props }: { props: unknown }) => {
       const node = Object.assign(new MockElement(), { appendChild: jest.fn() });
       if ((props as { style?: { display?: string } }).style?.display === 'contents') {
+        node.querySelectorAll = () => [scroller];
         layers.push(node);
       }
       return node;
@@ -528,6 +536,7 @@ describe('web server rendering', () => {
     result.rerender(tree());
     const [layer, placeholder] = layers;
     expect(container.insertBefore).toHaveBeenCalledWith(layer, null);
+    expect(scroller.scrollTop).toBe(500);
     expect(mounts).toHaveBeenCalledTimes(1);
 
     // Back in its placeholder before React removes it

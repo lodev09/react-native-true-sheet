@@ -89,9 +89,11 @@ export function revealFocusedElement(container: HTMLElement) {
   const focused = document.activeElement;
   if (!(focused instanceof HTMLElement) || !container.contains(focused)) return;
   let scroller = focused.parentElement;
+  // A locked scrollable has overflow hidden but can still be scrolled programmatically.
   while (
     scroller &&
     scroller !== container &&
+    !scroller.hasAttribute('data-truesheet-scrollable') &&
     !/auto|scroll/.test(getComputedStyle(scroller).overflowY)
   ) {
     scroller = scroller.parentElement;

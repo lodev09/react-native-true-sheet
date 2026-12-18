@@ -163,10 +163,22 @@ describe('web drawer', () => {
     overlay().onClick();
     expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.3);
     expect(state.onDismiss).not.toHaveBeenCalled();
+    // A dim tap is not a dismiss attempt, matching iOS
+    result.rerender(sheet({ ...state, dismissible: false, fadeFromIndex: 0 }));
+    overlay().onClick();
+    expect(state.onDismissAttempt).not.toHaveBeenCalled();
   });
 });
 
 describe('web scroll snapping', () => {
+  const mouseDown = {
+    pointerType: 'mouse',
+    button: 0,
+    clientX: 0,
+    target: { closest: () => null },
+  };
+  const mouseMove = { clientX: 0, pointerId: 1, target: { hasPointerCapture: () => false } };
+
   beforeEach(() => {
     jest.useFakeTimers();
   });
@@ -247,13 +259,8 @@ describe('web scroll snapping', () => {
     'animates a mouse release to detent $index before restoring snap',
     ({ distance, index, top }) => {
       const { scroller, state, fire, rerender } = setup();
-      fire('pointerdown', 0, {
-        pointerType: 'mouse',
-        button: 0,
-        clientY: 700,
-        target: { closest: () => null },
-      });
-      fire('pointermove', 500, { clientY: 700 - distance, pointerId: 1 });
+      fire('pointerdown', 0, { ...mouseDown, clientY: 700 });
+      fire('pointermove', 500, { ...mouseMove, clientY: 700 - distance });
       fire('scroll');
       fire('pointerup', 600, { clientY: 700 - distance });
       expect(scroller.style.scrollSnapType).toBe('none');
@@ -301,6 +308,74 @@ describe('web scroll snapping', () => {
       expect(state.onDismiss).toHaveBeenCalledTimes(Number(dismiss));
     }
   );
+
+  it('keeps the sheet when momentum after a kept touch release snaps to the hidden marker', () => {
+    const { scroller, state, fire } = setup();
+    fire('touchstart');
+    scroller.scrollTop -= 80;
+    fire('scroll');
+    fire('touchend', 1000);
+    scroller.scrollTop = 0;
+    fire('scroll');
+    fire('scrollend');
+    expect(state.onDismiss).not.toHaveBeenCalled();
+    expect(scroller.scrollTo).toHaveBeenLastCalledWith({ top: 300, behavior: 'smooth' });
+  });
+
+  it('applies the dismiss threshold and blocked attempts to wheel gestures', () => {
+    const { scroller, state, fire, rerender } = setup();
+    rerender({ ...state, dismissThreshold: 'short' });
+    fire('wheel', 0, { deltaY: -80 });
+    scroller.scrollTop -= 80;
+    fire('scroll');
+    act(() => jest.advanceTimersByTime(120));
+    expect(state.onDismiss).toHaveBeenCalledTimes(1);
+
+    rerender({ ...state, dismissible: false });
+    fire('wheel', 200, { deltaY: -30 });
+    scroller.scrollTop -= 30;
+    fire('scroll');
+    act(() => jest.advanceTimersByTime(120));
+    expect(state.onDismissAttempt).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves horizontal and captured mouse drags to the content', () => {
+    const { scroller, fire } = setup();
+    fire('pointerdown', 0, { ...mouseDown, clientX: 100, clientY: 700 });
+    fire('pointermove', 10, { ...mouseMove, clientX: 300, clientY: 705 });
+    fire('pointermove', 20, { ...mouseMove, clientX: 300, clientY: 600 });
+    expect(scroller.scrollTop).toBe(300);
+
+    fire('pointerdown', 30, { ...mouseDown, clientY: 700 });
+    fire('pointermove', 40, {
+      ...mouseMove,
+      clientY: 600,
+      target: { hasPointerCapture: () => true },
+    });
+    expect(scroller.scrollTop).toBe(300);
+    expect(scroller.setPointerCapture).not.toHaveBeenCalled();
+  });
+
+  it('blocks keyboard scrolling of the sheet but not of fields or inner scroll views', () => {
+    const { fire } = setup();
+    const press = (key: string, target: object) => {
+      const event = { key, target: { closest: () => null, ...target }, preventDefault: jest.fn() };
+      fire('keydown', 0, event);
+      return event.preventDefault;
+    };
+    expect(press('PageUp', { parentElement: null })).toHaveBeenCalled();
+    expect(press('a', { parentElement: null })).not.toHaveBeenCalled();
+    expect(press('Home', { closest: () => ({}) })).not.toHaveBeenCalled();
+    const { getComputedStyle } = global;
+    Object.assign(global, { getComputedStyle: () => ({ overflowY: 'auto' }) });
+    try {
+      expect(
+        press('ArrowDown', { scrollHeight: 500, clientHeight: 200, parentElement: null })
+      ).not.toHaveBeenCalled();
+    } finally {
+      Object.assign(global, { getComputedStyle });
+    }
+  });
 
   it('reports a single blocked dismissal on release', () => {
     const { scroller, state, fire, rerender } = setup();
