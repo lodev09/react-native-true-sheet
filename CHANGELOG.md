@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 🐛 Bug fixes
+
+- A `navigate` handled by a navigator nested in the base screen, such as a tab press under a non-dimmed sheet, now dismisses the sheets instead of removing them from the navigator at once. ([#1115](https://github.com/lodev09/react-native-true-sheet/pull/1115) by [@sikhunit10](https://github.com/sikhunit10))
+
 ## 4.2.3
 
 ### 🐛 Bug fixes
