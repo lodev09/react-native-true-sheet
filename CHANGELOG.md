@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 🐛 Bug fixes
+
+- The `TrueSheet` and `ReanimatedTrueSheet` Jest mocks now pass all their props to the view they render, as the Jest guide says, so tests can find a mocked sheet by `testID` or `accessibilityLabel`. ([#1116](https://github.com/lodev09/react-native-true-sheet/pull/1116) by [@sikhunit10](https://github.com/sikhunit10))
+
 ## 4.2.3
 
 ### 🐛 Bug fixes
