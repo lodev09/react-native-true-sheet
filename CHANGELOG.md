@@ -4,7 +4,7 @@
 
 ### 🐛 Bug fixes
 
-- **iOS**: `onPositionChange` now reports the settled position right after a `detents` or content size change that leaves the sheet where it is, instead of a wrong one when it's next dragged. ([#0000](https://github.com/lodev09/react-native-true-sheet/pull/0000) by [@philiplindberg](https://github.com/philiplindberg))
+- **iOS**: `onPositionChange` now reports the settled position right after a `detents` or content size change that leaves the sheet where it is, instead of a wrong one when it's next dragged. ([#1118](https://github.com/lodev09/react-native-true-sheet/pull/1118) by [@philiplindberg](https://github.com/philiplindberg))
 
 ## 4.2.3
 
