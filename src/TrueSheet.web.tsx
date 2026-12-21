@@ -246,10 +246,23 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
 
   const validDetentsRef = useRef(validDetents);
   validDetentsRef.current = validDetents;
+  const drawerContentRef = useRef<HTMLDivElement | null>(null);
 
   // Returns null when there's nothing to dismiss. Resolves on didDismiss.
   const dismissSheet = useCallback((): Promise<void> | null => {
     if (phaseRef.current === 'dismissed' || phaseRef.current === 'dismissing') return null;
+    if (phaseRef.current === 'presenting') {
+      const wrapper = drawerContentRef.current?.closest<HTMLElement>('[data-truesheet-wrapper]');
+      if (wrapper) {
+        // Radix switches keyframes on close. Preserve the interrupted entry's current frame.
+        const overlay = wrapper.previousElementSibling;
+        const transform = getComputedStyle(wrapper).transform;
+        if (overlay instanceof HTMLElement && overlay.hasAttribute('data-truesheet-overlay')) {
+          overlay.style.opacity = getComputedStyle(overlay).opacity;
+        }
+        wrapper.style.setProperty('--sheet-exit-from', transform);
+      }
+    }
     settle(resolvePresentRef);
     setIsOpen(false);
     // Mirror native: a dismiss before willPresent cancels the present, initialDetentIndex
@@ -350,7 +363,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   });
   useRegisterSheet(name, handleRef);
 
-  const drawerContentRef = useRef<HTMLDivElement | null>(null);
   const [drawerContent, setDrawerContent] = useState<HTMLDivElement | null>(null);
   const handleDrawerRef = useCallback((node: HTMLDivElement | null) => {
     drawerContentRef.current = node;
@@ -719,6 +731,19 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     onMountRef.current?.({ nativeEvent: null } as MountEvent);
   }, []);
 
+  const { dismissAbove, descendants, getAbove } = useSheetStack(
+    handleRef,
+    drawerContentRef,
+    isOpen,
+    isFormSheet
+  );
+  const onDidFocusRef = useRef(onDidFocus);
+  const emitDidFocus = useCallback(() => {
+    if (phaseRef.current === 'presented' && getAbove().length === 0) {
+      onDidFocusRef.current?.({ nativeEvent: null } as DidFocusEvent);
+    }
+  }, [getAbove]);
+
   // Start at `false` so a mount with `isOpen=true` (autopresent via
   // `initialDetentIndex`) is detected as a false→true transition and fires
   // `onWillPresent`.
@@ -753,7 +778,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         // A dismiss may already be underway (it lands on the next commit)
         if (phaseRef.current === 'presenting') phaseRef.current = 'presented';
         onDidPresentRef.current?.({ nativeEvent: computeDetentInfo() } as DidPresentEvent);
-        onDidFocusRef.current?.({ nativeEvent: null } as DidFocusEvent);
+        emitDidFocus();
         settle(resolvePresentRef);
       } else {
         phaseRef.current = 'dismissed';
@@ -798,7 +823,9 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         // transitions.
         didEmitWillPresentRef.current = true;
         onWillPresentRef.current?.({ nativeEvent: computeDetentInfo() } as WillPresentEvent);
-        onWillFocusRef.current?.({ nativeEvent: null } as WillFocusEvent);
+        if (getAbove().length === 0) {
+          onWillFocusRef.current?.({ nativeEvent: null } as WillFocusEvent);
+        }
       }
       const wrapper = drawer.closest<HTMLElement>('[data-truesheet-wrapper]') ?? null;
       const targets = wrapper ? [drawer, wrapper] : [drawer];
@@ -834,7 +861,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       canceled = true;
       window.cancelAnimationFrame(rafId);
     };
-  }, [isOpen, computeDetentInfo]);
+  }, [isOpen, computeDetentInfo, getAbove, emitDidFocus]);
 
   // Fire onDetentChange only while open→open, whenever the detent or its index
   // changes — including detents added or removed around the active one.
@@ -874,12 +901,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     onDragEndRef.current?.({ nativeEvent: computeDetentInfo(true) } as DragEndEvent);
   }, [computeDetentInfo]);
 
-  const { dismissAbove, descendants, getAbove } = useSheetStack(
-    handleRef,
-    drawerContentRef,
-    isOpen,
-    isFormSheet
-  );
   dismissAboveRef.current = dismissAbove;
   const getSheetsAbove = useCallback(
     () => getAbove().map((entry) => entry.nodeRef.current),
@@ -988,11 +1009,14 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       const parentSnap = readTop(parent);
       const { effectiveH, ceiling } = computeDetentGeometry();
       const child = descendants[0]?.nodeRef.current;
+      // A covered list growing to full height must not surface behind its child.
+      const currentShift = readShift(parent);
+      const keepCovered = activeSnapPoint === 'auto' && currentShift > 0;
       const shift =
-        !child || parentSnap <= effectiveH - ceiling + 0.5
+        !child || (!keepCovered && parentSnap <= effectiveH - ceiling + 0.5)
           ? 0
           : Math.max(0, readTop(child) + readShift(child) - parentSnap);
-      if (Math.abs(readShift(parent) - shift) < 0.5) return;
+      if (Math.abs(currentShift - shift) < 0.5) return;
       setShift(shift);
     };
 
@@ -1017,7 +1041,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const onWillBlurRef = useRef(onWillBlur);
   const onDidBlurRef = useRef(onDidBlur);
   const onWillFocusRef = useRef(onWillFocus);
-  const onDidFocusRef = useRef(onDidFocus);
   const onDismissAttemptRef = useRef(onDismissAttempt);
   useEffect(() => {
     onWillBlurRef.current = onWillBlur;
@@ -1030,20 +1053,18 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     onDismissAttemptRef.current?.({ nativeEvent: null } as DismissAttemptEvent);
   }, []);
 
-  const prevDescendantCountRef = useRef(0);
+  const covered = descendants.length > 0;
+  const wasCoveredRef = useRef(false);
   useEffect(() => {
-    const prevCount = prevDescendantCountRef.current;
-    const count = descendants.length;
-    prevDescendantCountRef.current = count;
-    if (!isOpen) return;
-    const gained = count > 0 && prevCount === 0;
-    const lost = count === 0 && prevCount > 0;
-    if (!gained && !lost) return;
+    const changed = covered !== wasCoveredRef.current;
+    wasCoveredRef.current = covered;
+    if (!isOpen || !changed) return;
 
-    if (gained) {
+    if (covered) {
       onWillBlurRef.current?.({ nativeEvent: null } as WillBlurEvent);
     } else {
       onWillFocusRef.current?.({ nativeEvent: null } as WillFocusEvent);
+      if (isPresentingRef.current) return;
     }
 
     const drawer = drawerContentRef.current;
@@ -1052,8 +1073,8 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     let canceled = false;
     const fireDone = () => {
       if (canceled) return;
-      if (gained) onDidBlurRef.current?.({ nativeEvent: null } as DidBlurEvent);
-      else onDidFocusRef.current?.({ nativeEvent: null } as DidFocusEvent);
+      if (covered) onDidBlurRef.current?.({ nativeEvent: null } as DidBlurEvent);
+      else emitDidFocus();
     };
     const rafId = window.requestAnimationFrame(() => {
       if (canceled) return;
@@ -1074,7 +1095,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       canceled = true;
       window.cancelAnimationFrame(rafId);
     };
-  }, [isOpen, descendants.length]);
+  }, [isOpen, covered, emitDidFocus]);
 
   const effectiveCornerRadius = cornerRadius ?? DEFAULT_CORNER_RADIUS;
 

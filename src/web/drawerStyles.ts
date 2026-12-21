@@ -1,3 +1,4 @@
+export const drawerStyles = /* css */ `
 [data-truesheet-wrapper] {
   position: fixed;
   left: 0;
@@ -63,6 +64,16 @@
   min-height: var(--sheet-min);
 }
 
+/* Keep the hit area and both edges in sync with the stack transform. */
+[data-truesheet-resizing] {
+  transition: clip-path var(--sheet-transition);
+}
+
+[data-truesheet-resizing] [data-truesheet-size] {
+  transition: top var(--sheet-transition), bottom var(--sheet-transition),
+    min-height var(--sheet-transition);
+}
+
 [data-truesheet-handle]::before {
   content: '';
   position: absolute;
@@ -98,6 +109,9 @@
   }
 }
 @keyframes truesheet-exit {
+  from {
+    transform: var(--sheet-exit-from, none);
+  }
   to {
     transform: translateY(100%);
   }
@@ -135,3 +149,4 @@
     user-select: none;
   }
 }
+`;

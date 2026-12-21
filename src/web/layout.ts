@@ -54,6 +54,7 @@ export function observeSheetLayout({
   let originalPadding = '';
   let insetPadding = '';
   let appliedInset = 0;
+  let contentChanged = true;
   const observed = new Set<Element>();
 
   // This tree has no viewport constraint or injected footer inset. Its resize
@@ -78,6 +79,24 @@ export function observeSheetLayout({
 
   const measure = () => {
     if (!measurement?.isConnected) return;
+    if (width !== layout.clientWidth) {
+      width = layout.clientWidth;
+      measurement.style.width = `${width}px`;
+    }
+    if (contentChanged) {
+      // A virtualized list replaces rows as it scrolls. While both the measured
+      // content and live rows exceed the viewport, the auto detent stays capped.
+      const rows = scroller?.firstElementChild;
+      const capped =
+        rows &&
+        rows.clientHeight >= window.innerHeight &&
+        measurement.offsetHeight >= window.innerHeight;
+      if (!capped) {
+        const content = getContent();
+        if (content) measurement.replaceChildren(cloneForMeasurement(content));
+        contentChanged = false;
+      }
+    }
     const headerHeight = absoluteHeader ? 0 : (getHeader()?.offsetHeight ?? 0);
     const footerHeight =
       !absoluteFooter || (footerInsetAdjustment && scroller) ? (getFooter()?.offsetHeight ?? 0) : 0;
@@ -110,10 +129,6 @@ export function observeSheetLayout({
   };
 
   const resizeObserver = new ResizeObserver(() => {
-    if (measurement && width !== layout.clientWidth) {
-      width = layout.clientWidth;
-      measurement.style.width = `${width}px`;
-    }
     updateInset();
     measure();
   });
@@ -129,9 +144,9 @@ export function observeSheetLayout({
 
   const sync = () => {
     if (disposed) return;
-    const content = getContent();
     const nextScroller = getScrollable();
     if (nextScroller !== scroller) {
+      contentChanged = true;
       resetScroller();
       scroller = nextScroller;
       scroller?.setAttribute('data-truesheet-scrollable', '');
@@ -150,7 +165,12 @@ export function observeSheetLayout({
     }
 
     const nodes = new Set<Element>([layout]);
-    for (const node of [getHeader(), getFooter(), scroller]) {
+    for (const node of [
+      getHeader(),
+      getFooter(),
+      scroller,
+      measurement && scroller?.firstElementChild,
+    ]) {
       if (node) nodes.add(node);
     }
     for (const node of observed) {
@@ -166,11 +186,6 @@ export function observeSheetLayout({
       }
     }
 
-    if (measurement && content) {
-      width = layout.clientWidth;
-      measurement.style.width = `${width}px`;
-      measurement.replaceChildren(cloneForMeasurement(content));
-    }
     updateInset();
     measure();
   };
@@ -179,7 +194,12 @@ export function observeSheetLayout({
     const changed = mutations.some(
       (mutation) => mutation.target !== layout || mutation.type === 'childList'
     );
-    if (!changed || frame) return;
+    if (!changed) return;
+    if (measurement && !contentChanged) {
+      const content = getContent();
+      contentChanged = mutations.some(({ target }) => content?.contains(target));
+    }
+    if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
       sync();

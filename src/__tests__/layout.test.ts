@@ -50,24 +50,61 @@ beforeEach(() => {
   } as unknown as typeof MutationObserver;
 });
 
-function measureIframe(live: MockIframe) {
-  observeSheetLayout({
+function observeContent(content: MockTree, scroller: HTMLElement | null = null) {
+  return observeSheetLayout({
     drawer: { appendChild: jest.fn() } as unknown as HTMLElement,
     layout: { clientWidth: 390, style: { setProperty: jest.fn() } } as unknown as HTMLElement,
-    getContent: () => tree([live]) as unknown as HTMLElement,
+    getContent: () => content as unknown as HTMLElement,
     getHeader: () => null,
     getFooter: () => null,
-    getScrollable: () => null,
+    getScrollable: () => scroller,
     absoluteHeader: false,
     absoluteFooter: false,
     footerInsetAdjustment: false,
     measureContent: true,
     onHeightChange: jest.fn(),
   });
+}
+
+function measureIframe(live: MockIframe) {
+  observeContent(tree([live]));
   return copy!.iframes[0]!;
 }
 
 describe('web content measurement', () => {
+  it('skips virtualized row changes until the list can fit the viewport again', () => {
+    const rows = { clientHeight: 1500 };
+    const scroller = { firstElementChild: rows, setAttribute: jest.fn() };
+    const content = { ...tree([]), contains: () => true };
+    const measurement = document.createElement('div');
+    const mutate = jest.fn();
+    const { innerHeight } = window;
+    jest.useFakeTimers();
+    try {
+      Object.assign(window, { innerHeight: 800 });
+      global.document.createElement = jest.fn(() => measurement);
+      global.MutationObserver = class {
+        constructor(callback: MutationCallback) {
+          mutate.mockImplementation(callback);
+        }
+        observe() {}
+      } as unknown as typeof MutationObserver;
+      const observer = observeContent(content, scroller as unknown as HTMLElement);
+      const first = copy;
+      expect(first).not.toBeNull();
+      Object.assign(measurement, { offsetHeight: 1500 });
+      mutate([{ type: 'childList', target: rows }]);
+      jest.runOnlyPendingTimers();
+      expect(copy).toBe(first);
+      rows.clientHeight = 400;
+      observer.measure();
+      expect(copy).not.toBe(first);
+    } finally {
+      Object.assign(window, { innerHeight });
+      jest.useRealTimers();
+    }
+  });
+
   it('measures iframes on a blank page that keeps their src for styles', () => {
     const measured = measureIframe(
       iframe({ class: 'embed', src: 'https://embed.test/v', srcdoc: '<p></p>', name: 'embed' })

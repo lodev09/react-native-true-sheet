@@ -21,6 +21,17 @@ export function useSheetScroll(
   const previous = useRef<number | null>(null);
 
   useLayoutEffect(() => {
+    const prev = current.current;
+    if (scroller && open && (prev.points[prev.state.index] !== target || prev.base !== origin)) {
+      const resize =
+        prev.state.open &&
+        prev.state.activeSnapPoint === 'auto' &&
+        drawerState.activeSnapPoint === 'auto' &&
+        prev.state.contentHeight > 0 &&
+        prev.state.contentHeight !== drawerState.contentHeight &&
+        prev.state.keyboardViewport === drawerState.keyboardViewport;
+      scroller.toggleAttribute('data-truesheet-resizing', resize);
+    }
     current.current = inputs;
   });
 
@@ -28,6 +39,7 @@ export function useSheetScroll(
     if (!scroller) return;
     const wrapper = scroller.parentElement!;
     const drawer = scroller.querySelector<HTMLElement>('[data-truesheet-drawer]')!;
+    const size = drawer.parentElement!;
     let frame = 0;
     let timer = 0;
     let position = NaN;
@@ -68,7 +80,8 @@ export function useSheetScroll(
       emit();
       if (
         wrapper.getAnimations().some((a) => a.playState === 'running') ||
-        drawer.getAnimations().some((a) => a.playState === 'running')
+        drawer.getAnimations().some((a) => a.playState === 'running') ||
+        size.getAnimations().some((a) => a.playState === 'running')
       ) {
         frame = requestAnimationFrame(trackAnimation);
       } else {
@@ -76,7 +89,10 @@ export function useSheetScroll(
       }
     };
     const startTracking = (event: Event) => {
-      if (!frame && (event.target === wrapper || event.target === drawer)) {
+      if (
+        !frame &&
+        (event.target === wrapper || event.target === drawer || event.target === size)
+      ) {
         frame = requestAnimationFrame(trackAnimation);
       }
     };
@@ -160,8 +176,13 @@ export function useSheetScroll(
     const onScroll = () => {
       const { state, points } = current.current;
       if (!state.open || !points.length || !scroller.clientHeight) return;
+      const interactive =
+        !moving.current && state.draggable && (touch || mouse || wheelStart != null);
+      if (interactive && Math.abs(scroller.scrollTop - points[state.index]!) > 1) {
+        scroller.removeAttribute('data-truesheet-resizing');
+      }
       update();
-      if (!moving.current && state.draggable && (touch || mouse || wheelStart != null)) {
+      if (interactive) {
         if (touch || mouse) {
           dragging = true;
           state.onDrag();
@@ -309,6 +330,15 @@ export function useSheetScroll(
     scroller.addEventListener('keydown', onKeyDown, { signal });
     wrapper.addEventListener('animationstart', startTracking, { signal });
     wrapper.addEventListener('transitionrun', startTracking, { signal });
+    size.addEventListener(
+      'transitionend',
+      (event) => {
+        if (event.target === size && event.propertyName === 'top') {
+          scroller.removeAttribute('data-truesheet-resizing');
+        }
+      },
+      { signal }
+    );
     frame = requestAnimationFrame(trackAnimation);
     return () => {
       controller.abort();

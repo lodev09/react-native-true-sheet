@@ -18,7 +18,7 @@ import { getDetentGeometry, getServerHeight } from './detents';
 import { useIsHydrated } from './hydration';
 import type { KeyboardViewport } from './keyboard';
 import { useSheetScroll } from './scroll';
-import './drawer.css';
+import { drawerStyles } from './drawerStyles';
 
 interface DrawerProps {
   open: boolean;
@@ -68,6 +68,9 @@ function Root(props: DrawerProps) {
 
   return (
     <Dialog.Root open={props.open} modal={false} onOpenChange={props.onDismiss}>
+      <style href="true-sheet-drawer" precedence="default">
+        {drawerStyles}
+      </style>
       <Context.Provider value={{ ...props, overlay, index, animated: animated.current }}>
         {props.children}
       </Context.Provider>

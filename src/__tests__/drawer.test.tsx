@@ -6,7 +6,6 @@ import { useIsHydrated } from '../web/hydration';
 import { useKeyboardViewport } from '../web/keyboard';
 import { useSheetScroll } from '../web/scroll';
 
-jest.mock('../web/drawer.css', () => ({}));
 jest.mock('../web/hydration', () => ({ useIsHydrated: jest.fn(() => true) }));
 jest.mock('react-dom', () => ({ createPortal: jest.fn() }), { virtual: true });
 jest.mock('@radix-ui/react-dialog', () => ({
@@ -184,7 +183,7 @@ describe('web scroll snapping', () => {
   });
   afterEach(() => jest.useRealTimers());
 
-  function setup() {
+  function setup(state = drawerState()) {
     const events: Record<string, (event: object) => void> = {};
     const node = {
       addEventListener: (name: string, handler: (event: object) => void) => {
@@ -196,10 +195,13 @@ describe('web scroll snapping', () => {
     const scroller = {
       ...node,
       clientHeight: 1000,
+      toggleAttribute: jest.fn(),
+      removeAttribute: jest.fn(),
       scrollTop: 0,
       parentElement: node,
       querySelector: () => ({
         ...node,
+        parentElement: node,
         getBoundingClientRect: () => ({ top: 1000 - scroller.scrollTop }),
       }),
       style: { setProperty: jest.fn(), scrollSnapType: '' },
@@ -208,18 +210,41 @@ describe('web scroll snapping', () => {
         scroller.scrollTop = top!;
       }),
     };
-    const state = drawerState();
     const overlay = { style: { opacity: '' } };
     state.overlay.current = overlay as HTMLDivElement;
     const result = renderHook(
       (props: DrawerState) =>
-        useSheetScroll(scroller as unknown as HTMLDivElement, props, [300, 600, 1000], 0),
+        useSheetScroll(
+          scroller as unknown as HTMLDivElement,
+          props,
+          [props.contentHeight, 600, 1000],
+          0
+        ),
       { initialProps: state }
     );
     const fire = (type: string, timeStamp = 0, event = {}) =>
       act(() => events[type]!({ type, timeStamp, ...event }));
     return { scroller, state, overlay, fire, ...result };
   }
+
+  it('animates intrinsic auto changes but follows the keyboard and user input directly', () => {
+    const { scroller, state, rerender, fire } = setup({
+      ...drawerState(),
+      snapPoints: ['auto', 0.6, 1],
+      activeSnapPoint: 'auto',
+    });
+    expect(scroller.toggleAttribute).not.toHaveBeenCalled();
+    rerender({ ...state, contentHeight: 390 });
+    expect(scroller.toggleAttribute).toHaveBeenLastCalledWith('data-truesheet-resizing', true);
+    expect(scroller.scrollTop).toBe(390);
+    fire('touchstart');
+    expect(scroller.removeAttribute).not.toHaveBeenCalled();
+    scroller.scrollTop = 370;
+    fire('scroll');
+    expect(scroller.removeAttribute).toHaveBeenCalledWith('data-truesheet-resizing');
+    rerender({ ...state, keyboardViewport: { height: 300, top: 0, layoutHeight: 1000 } });
+    expect(scroller.toggleAttribute).toHaveBeenLastCalledWith('data-truesheet-resizing', false);
+  });
 
   it('observes native scrolling and reports the settled detent once', () => {
     const { scroller, fire, state, overlay } = setup();

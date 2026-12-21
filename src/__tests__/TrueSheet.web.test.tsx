@@ -345,6 +345,42 @@ describe('web present and dismiss', () => {
     });
     expect(result.UNSAFE_getByType(Drawer.Root).props.open).toBe(false);
   });
+
+  it('only focuses the top sheet when presentations overlap', () => {
+    const parent = createRef<TrueSheetMethods>();
+    const child = createRef<TrueSheetMethods>();
+    const parentFocus = jest.fn();
+    const childFocus = jest.fn();
+    const { MutationObserver } = global;
+    global.MutationObserver = class {
+      observe() {}
+      disconnect() {}
+    } as unknown as typeof MutationObserver;
+    try {
+      render(
+        <TrueSheetProvider>
+          <TrueSheet ref={parent} onDidFocus={parentFocus} />
+          <TrueSheet ref={child} onDidFocus={childFocus} />
+        </TrueSheetProvider>,
+        {
+          createNodeMock: () =>
+            Object.assign(new MockElement(), {
+              style: { getPropertyValue: () => '0px', transform: '' },
+            }),
+        }
+      );
+      fire(() => parent.current!.present());
+      fire(() => child.current!.present());
+      act(() => jest.runOnlyPendingTimers());
+      expect(parentFocus).not.toHaveBeenCalled();
+      expect(childFocus).toHaveBeenCalledTimes(1);
+      fire(() => child.current!.dismiss());
+      act(() => jest.runOnlyPendingTimers());
+      expect(parentFocus).toHaveBeenCalledTimes(1);
+    } finally {
+      global.MutationObserver = MutationObserver;
+    }
+  });
 });
 
 describe('web detents change', () => {
