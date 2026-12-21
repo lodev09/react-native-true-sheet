@@ -1,6 +1,7 @@
 package com.lodev09.truesheet.utils
 
 import android.content.Context
+import android.graphics.Rect
 import android.os.Build
 import android.view.View
 import android.view.WindowInsets
@@ -21,8 +22,11 @@ object KeyboardUtils {
   }
 
   fun isKeyboardVisible(view: View): Boolean {
-    val insets = ViewCompat.getRootWindowInsets(view) ?: return false
-    return insets.isVisible(WindowInsetsCompat.Type.ime())
+    val insets = ViewCompat.getRootWindowInsets(view)
+    if (insets?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
+      return true
+    }
+    return getKeyboardHeight(view) > 0
   }
 
   /**
@@ -59,6 +63,14 @@ object KeyboardUtils {
 
     if (onComplete != null) {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        var completed = false
+        val timeoutRunnable = Runnable {
+          if (completed) return@Runnable
+          completed = true
+          ViewCompat.setWindowInsetsAnimationCallback(view, null)
+          onComplete()
+        }
+        view.postDelayed(timeoutRunnable, 250)
         ViewCompat.setWindowInsetsAnimationCallback(
           view,
           object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
@@ -66,6 +78,9 @@ object KeyboardUtils {
               insets
 
             override fun onEnd(animation: WindowInsetsAnimationCompat) {
+              if (completed) return
+              completed = true
+              view.removeCallbacks(timeoutRunnable)
               ViewCompat.setWindowInsetsAnimationCallback(view, null)
               onComplete()
             }
@@ -88,10 +103,25 @@ object KeyboardUtils {
   }
 
   /**
-   * Gets the current keyboard height from window insets.
+   * Gets the current keyboard height from window insets, falling back to visible display frame
+   * on Android 11+ devices whose IME insets are not populated.
    */
   fun getKeyboardHeight(view: View): Int {
     val insets = ViewCompat.getRootWindowInsets(view)
-    return insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+    val insetHeight = insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+    if (insetHeight > 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+      return insetHeight
+    }
+
+    val rootView = view.rootView ?: return 0
+    val screenHeight = rootView.height
+    if (screenHeight <= 0) return 0
+
+    val rect = Rect()
+    rootView.getWindowVisibleDisplayFrame(rect)
+    val rootLocation = IntArray(2)
+    rootView.getLocationOnScreen(rootLocation)
+    val keyboardHeight = (rootLocation[1] + screenHeight) - rect.bottom
+    return if (keyboardHeight > screenHeight * 0.15) keyboardHeight else 0
   }
 }

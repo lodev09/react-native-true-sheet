@@ -165,8 +165,17 @@ class TrueSheetDetentCalculator(private val reactContext: ThemedReactContext) {
     } else {
       0
     }
+    // The keyboard replaces the auto detent's bottom inset instead of stacking on top of it.
+    val bottomInsetKeyboardOverlap = if (keyboardHeight > 0 && detent == -1.0) {
+      minOf(keyboardHeight, autoDetentBottomInset)
+    } else {
+      0
+    }
     // maxContentHeight caps the content; the keyboard lifts the sheet on top of it, as on iOS.
-    val cappedHeight = minOf(baseHeight - footerKeyboardOverlap, maxContentHeight ?: Int.MAX_VALUE)
+    val cappedHeight = minOf(
+      baseHeight - footerKeyboardOverlap - bottomInsetKeyboardOverlap,
+      maxContentHeight ?: Int.MAX_VALUE
+    )
     return cappedHeight + keyboardHeight
   }
 

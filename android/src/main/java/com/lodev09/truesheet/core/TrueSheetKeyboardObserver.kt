@@ -54,9 +54,10 @@ class TrueSheetKeyboardObserver(private val targetView: View, private val reactC
   private var globalLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
   private var focusChangeListener: ViewTreeObserver.OnGlobalFocusChangeListener? = null
   private var activityRootView: View? = null
-  private var hasTrackedKeyboard = false
+  private var ignoreInitialKeyboard = false
 
   fun start() {
+    ignoreInitialKeyboard = getKeyboardHeight() > 0
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
       setupAnimationCallback()
     }
@@ -80,6 +81,7 @@ class TrueSheetKeyboardObserver(private val targetView: View, private val reactC
       }
     } finally {
       activityRootView = null
+      ignoreInitialKeyboard = false
       ViewCompat.setWindowInsetsAnimationCallback(targetView, null)
     }
   }
@@ -88,7 +90,7 @@ class TrueSheetKeyboardObserver(private val targetView: View, private val reactC
     val newHeight = (from + (to - from) * fraction).toInt()
     if (currentHeight != newHeight) {
       currentHeight = newHeight
-      if (newHeight > 0) hasTrackedKeyboard = true
+      if (newHeight > 0) ignoreInitialKeyboard = false
       delegate?.keyboardDidChangeHeight(newHeight)
     }
   }
@@ -177,13 +179,17 @@ class TrueSheetKeyboardObserver(private val targetView: View, private val reactC
 
   // The keyboard can come or go without an insets animation: an input method that shows no keyboard
   // hides it, and a cancelled back gesture ends its hide animation on a 0 inset while the keyboard stays.
-  // A keyboard already up before this observer tracked one is left alone.
+  // A keyboard already up when this observer starts is left alone until it hides.
   // A keyboard that stays up can also change its height without one, e.g. Gboard adding its number row
-  // for a password field.
+  // for a password field. Some API 30 devices do not dispatch animation callbacks.
   private fun hasUnanimatedChange(): Boolean {
     if (isTransitioning) return false
     val keyboardHeight = getKeyboardHeight()
-    return if (currentHeight > 0) keyboardHeight != currentHeight else keyboardHeight > 0 && hasTrackedKeyboard
+    if (keyboardHeight == 0) {
+      ignoreInitialKeyboard = false
+      return currentHeight > 0
+    }
+    return if (currentHeight > 0) keyboardHeight != currentHeight else !ignoreInitialKeyboard
   }
 
   // A check posted while the view is attached can still run after stop()
