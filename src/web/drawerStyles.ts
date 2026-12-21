@@ -140,6 +140,7 @@ export const drawerStyles = /* css */ `
   }
 }
 
+[data-truesheet-selecting],
 [data-truesheet-scroll-locked] [data-truesheet-scrollable] {
   overflow-y: hidden !important;
 }

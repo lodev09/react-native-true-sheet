@@ -18,6 +18,10 @@ jest.mock('@radix-ui/react-presence', () => ({
 
 const options = { gap: 0, contentHeight: 300, peekHeight: 96 };
 
+beforeEach(() => {
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1000 });
+});
+
 it('excludes the returning Chrome toolbar when the keyboard opens after a swipe', () => {
   const probe = { style: {}, offsetHeight: 864, remove: jest.fn() };
   const root = { clientHeight: 864 };
@@ -119,10 +123,6 @@ function drawerState(): DrawerState {
 }
 
 describe('web drawer', () => {
-  beforeEach(() => {
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1000 });
-  });
-
   const sheet = (state: DrawerState) => (
     <Drawer.Root {...state}>
       <Drawer.Overlay style={{}} />
@@ -191,7 +191,10 @@ describe('web scroll snapping', () => {
       },
       getAnimations: () => [],
     };
-    Object.assign(window, { addEventListener: node.addEventListener });
+    Object.assign(window, {
+      addEventListener: node.addEventListener,
+      matchMedia: () => ({ matches: false }),
+    });
     const attributes = new Map<string, string>();
     const scroller = {
       ...node,
@@ -275,20 +278,20 @@ describe('web scroll snapping', () => {
       fire('scroll');
       return parseFloat(scroller.style.setProperty.mock.lastCall[1]);
     };
-    expect(rubberBand(100, 1000)).toBeCloseTo(52.13);
-    expect(reveal(1100)).toBeCloseTo(1052.13);
-    expect(reveal(1400)).toBeCloseTo(1180.33);
+    expect(rubberBand(100, 1000)).toBeCloseTo(38.46);
+    expect(reveal(1100)).toBeCloseTo(1038.46);
+    expect(reveal(1400)).toBeCloseTo(1137.93);
     expect(reveal(200)).toBe(200);
     expect(reveal(-30)).toBe(0);
     rerender({ ...state, dismissible: false });
-    expect(reveal(200)).toBeCloseTo(247.87);
+    expect(reveal(200)).toBeCloseTo(261.54);
     expect(reveal(0)).toBeCloseTo(300 - rubberBand(300, 1000));
     fire('wheel', 0, { deltaY: -30 });
-    expect(reveal(200)).toBeCloseTo(290);
+    expect(reveal(200)).toBeCloseTo(292);
     act(() => jest.advanceTimersByTime(120));
     rerender({ ...state, index: 2 });
     fire('wheel', 200, { deltaY: 30 });
-    expect(reveal(1400)).toBeCloseTo(1040);
+    expect(reveal(1400)).toBeCloseTo(1032);
   });
 
   it('limits momentum without blocking deliberate drags across multiple detents', () => {
@@ -392,10 +395,12 @@ describe('web scroll snapping', () => {
     const { scroller, state, fire } = setup({ ...drawerState(), index });
     const deltaY = offset - scroller.scrollTop;
     for (let i = 0; i < 3; i++) {
-      fire('wheel', i * 40, { deltaY });
+      fire('wheel', i * 65, { deltaY });
       scroller.scrollTop = offset;
       fire('scroll');
-      fire('scrollend');
+      fire('scrollend', i * 65 + 10);
+      act(() => jest.advanceTimersByTime(65));
+      expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
       expect(scroller.style.setProperty).toHaveBeenLastCalledWith('--truesheet-reveal', '600px');
     }
     act(() => jest.advanceTimersByTime(120));
@@ -403,6 +408,42 @@ describe('web scroll snapping', () => {
     expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
     expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
     expect(state.onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('settles a long wheel flick without another delay after momentum ends', () => {
+    const { scroller, state, fire, rerender } = setup();
+    fire('wheel', 10, { deltaY: 80 });
+    scroller.scrollTop = 380;
+    fire('scroll', 20);
+    act(() => jest.advanceTimersByTime(110));
+    fire('scrollend', 120);
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
+    rerender({ ...state, index: 1 });
+    expect(scroller.scrollTop).toBe(380);
+    act(() => jest.advanceTimersByTime(80));
+    expect(scroller.scrollTop).toBeGreaterThan(490);
+    expect(scroller.scrollTop).toBeLessThan(600);
+    act(() => jest.advanceTimersByTime(110));
+    expect(scroller.scrollTop).toBe(600);
+  });
+
+  it('lets a new gesture interrupt a wheel settle', () => {
+    const { scroller, state, fire, rerender } = setup();
+    fire('wheel', 0, { deltaY: 80 });
+    scroller.scrollTop = 380;
+    fire('scroll', 10);
+    act(() => jest.advanceTimersByTime(20));
+    fire('scrollend', 20);
+    expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
+    act(() => jest.advanceTimersByTime(70));
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
+    rerender({ ...state, index: 1 });
+    act(() => jest.advanceTimersByTime(64));
+    fire('touchstart', 150);
+    scroller.scrollTop = 460;
+    fire('scroll', 160);
+    act(() => jest.advanceTimersByTime(200));
+    expect(scroller.scrollTop).toBe(460);
   });
 
   it('leaves a paused trackpad gesture to native snapping and settles it once', () => {
@@ -567,6 +608,40 @@ describe('web scroll snapping', () => {
       fire('scrollend');
       expect(state.onDismissAttempt).toHaveBeenCalledTimes(dismissible ? 0 : 1);
     }
+  });
+
+  it('holds a mouse drag at the viewport edges until the pointer comes back', () => {
+    const { scroller, fire } = setup({ ...drawerState(), index: 1 });
+    fire('pointerdown', 0, { ...mouseDown, clientY: 500 });
+    const preventDefault = jest.fn();
+    fire('selectstart', 0, { preventDefault });
+    expect(preventDefault).toHaveBeenCalled();
+    expect(scroller.getAttribute('data-truesheet-selecting')).toBeUndefined();
+    for (const [clientY, offset] of [
+      [-20, 1100],
+      [-80, 1100],
+      [250, 850],
+      [1040, 100],
+      [1100, 100],
+    ]) {
+      fire('pointermove', 100, { ...mouseMove, clientY });
+      expect(scroller.scrollTop).toBe(offset);
+    }
+    fire('pointerup', 500, { clientY: 1100 });
+    expect(scroller.getAttribute('data-truesheet-selecting')).toBeUndefined();
+  });
+
+  it('blocks sheet autoscroll during text selection without capturing the field', () => {
+    const { scroller, fire } = setup();
+    fire('pointerdown', 0, { ...mouseDown, target: { closest: () => ({}) }, clientY: 700 });
+    const preventDefault = jest.fn();
+    fire('selectstart', 0, { preventDefault });
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(scroller.getAttribute('data-truesheet-selecting')).toBe('');
+    fire('pointermove', 50, { ...mouseMove, clientY: -30 });
+    expect(scroller.setPointerCapture).not.toHaveBeenCalled();
+    fire('pointercancel', 100);
+    expect(scroller.getAttribute('data-truesheet-selecting')).toBeUndefined();
   });
 
   it('leaves horizontal and captured mouse drags to the content', () => {
