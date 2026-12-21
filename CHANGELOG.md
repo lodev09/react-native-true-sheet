@@ -4,7 +4,7 @@
 
 ### 💡 Others
 
-- **Web**: Sheets now use CSS scroll snap for touch and smooth scrolling after mouse drags, wheel and trackpad gestures. Updated the web guide and `truesheet-usage` skill.
+- **Web**: Sheets use CSS scroll snap for touch and settle smoothly after mouse drags. Wheel and trackpad gestures move one detent at a time and dismiss directly from the release position. Dragging past a limit meets resistance, and pausing before release prevents a flick. Updated the web guide and `truesheet-usage` skill.
 
 ## 4.2.3
 

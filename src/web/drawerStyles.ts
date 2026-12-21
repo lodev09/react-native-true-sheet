@@ -50,11 +50,12 @@ export const drawerStyles = /* css */ `
 }
 
 /* The scroll range is independent of the card. Keep both card edges in
-   the same frame even when the compositor scrolls ahead of layout. */
+   the same frame even when the compositor scrolls ahead of layout. The
+   extra viewport above the largest detent is rubber band travel. */
 [data-truesheet-scroll='live']::after {
   content: '';
   display: block;
-  height: calc(var(--sheet-max) + var(--sheet-gap) - var(--sheet-base));
+  height: calc(var(--sheet-max) + var(--sheet-gap) + 100%);
 }
 
 [data-truesheet-track] {
@@ -144,10 +145,11 @@ export const drawerStyles = /* css */ `
 }
 
 @media (pointer: fine) {
-  /* A wheel tick can start snapping before the wheel listener runs. */
-  [data-truesheet-scroll] {
+  /* Chrome can start snapping before the first wheel event reaches the listener. */
+  [data-truesheet-scroll]:has(> [data-truesheet-snap='active']:first-child) {
     scroll-snap-type: none;
   }
+
   [data-truesheet-handle] {
     cursor: grab;
   }

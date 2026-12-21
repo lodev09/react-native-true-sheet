@@ -4,7 +4,9 @@ description: Use TrueSheet on the web.
 keywords: [bottom sheet web, react native web, bottom sheet browser, expo web]
 ---
 
-`TrueSheet` uses CSS scroll snap for touch gestures. On desktop, drag with the mouse or scroll with a wheel or trackpad to move between detents.
+`TrueSheet` uses CSS scroll snap for touch gestures. On desktop, drag with the mouse or scroll with a wheel or trackpad. Wheel and trackpad gestures move one detent at a time. At the lowest detent, a downward pull past the [dismiss threshold](../reference/configuration#dismissthreshold) dismisses the sheet directly from the release position.
+
+The sheet resists dragging past its largest detent or, when dismissal is disabled, below its lowest detent. Trackpad gestures meet more resistance than touch and mouse drags.
 
 <Preview label="TrueSheet on Web" src="/img/previews/preview-web.mp4" />
 

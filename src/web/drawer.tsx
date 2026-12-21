@@ -168,17 +168,15 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
     state
   );
 
-  // scrollTop is the revealed height plus the bottom gap. Leave a little travel
-  // below a locked sheet so pulling against the first detent can signal an attempt.
+  // scrollTop is the revealed height plus the bottom gap
   const heights = positions.map((y) => effectiveH - y);
   const min = heights.length ? Math.min(...heights) : 0;
   const max = heights.length ? Math.max(...heights) : 0;
-  const base = dismissible ? 0 : Math.max(0, min + gap - 48);
-  const points = positions.map((y) => windowH - y - base);
+  const points = positions.map((y) => windowH - y);
   const target = points[index] ?? 0;
   const { lower, upper } = adjacentStops(points, target);
   const serverHeight = getServerHeight(snapPoints[index] ?? 1, gap, maxContentHeight);
-  useSheetScroll(scroller, state, points, base);
+  useSheetScroll(scroller, state, points);
 
   return (
     <Presence present={open}>
@@ -196,7 +194,6 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
             '--sheet-gap': `${gap}px`,
             '--sheet-min': `${min}px`,
             '--sheet-max': `${max}px`,
-            '--sheet-base': `${base}px`,
           } as CSSProperties
         }
       >
@@ -206,9 +203,7 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
           style={
             {
               'overflowY': draggable ? 'auto' : 'hidden',
-              '--truesheet-reveal': hydrated
-                ? `${target + base}px`
-                : `calc(${serverHeight} + ${gap}px)`,
+              '--truesheet-reveal': hydrated ? `${target}px` : `calc(${serverHeight} + ${gap}px)`,
             } as CSSProperties
           }
         >

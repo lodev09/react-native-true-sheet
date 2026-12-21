@@ -3,6 +3,11 @@ import type { SheetDetent } from '../TrueSheet.types';
 import type { KeyboardViewport } from './keyboard';
 import { DEFAULT_PEEK_HEIGHT } from './constants';
 
+// UIScrollView's rubber band: the sheet moves less the farther it is dragged past a bound.
+export function rubberBand(distance: number, dimension: number) {
+  return (1 - 1 / ((distance * 0.55) / dimension + 1)) * dimension;
+}
+
 interface DetentOptions {
   gap: number;
   maxContentHeight?: number;
