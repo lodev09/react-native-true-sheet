@@ -4,7 +4,7 @@
 
 ### 🐛 Bug fixes
 
-- **iOS**: A `resize()` to a detent the keyboard has already grown the sheet to now fires `onDetentChange` and the settled `onPositionChange`, which never came. ([#0000](https://github.com/lodev09/react-native-true-sheet/pull/0000) by [@philiplindberg](https://github.com/philiplindberg))
+- **iOS**: A `resize()` to a detent the keyboard has already grown the sheet to now fires `onDetentChange` and the settled `onPositionChange`, which never came. ([#1119](https://github.com/lodev09/react-native-true-sheet/pull/1119) by [@philiplindberg](https://github.com/philiplindberg))
 
 ## 4.2.3
 
