@@ -27,7 +27,7 @@ export const drawerStyles = /* css */ `
   scroll-snap-type: y mandatory;
   overflow-x: hidden;
   overflow-anchor: none;
-  overscroll-behavior-y: contain;
+  overscroll-behavior-y: none;
   scrollbar-width: none;
 }
 
@@ -41,6 +41,12 @@ export const drawerStyles = /* css */ `
   width: 1px;
   height: 1px;
   scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+[data-truesheet-hold] > [data-truesheet-snap='far'],
+[data-truesheet-hold='active'] > [data-truesheet-snap='near'] {
+  scroll-snap-align: none;
 }
 
 /* The scroll range is independent of the card. Keep both card edges in

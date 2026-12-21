@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { DrawerState } from './drawer';
-import { closestIndex } from './detents';
+import { adjacentStops, closestIndex } from './detents';
 import { revealFocusedElement } from './keyboard';
 
 const EDITABLE = 'input,textarea,select,[contenteditable]:not([contenteditable="false"])';
 const SCROLL_KEYS = new Set([' ', 'PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown']);
+const FLICK_DISTANCE = 56;
+const FLICK_SPEED = 0.6; // px/ms
+const PULL_DISTANCE = 24;
 
 export function useSheetScroll(
   scroller: HTMLDivElement | null,
@@ -17,6 +20,7 @@ export function useSheetScroll(
   const { open, index: activeIndex } = drawerState;
   const target = offsets[activeIndex] ?? 0;
   const moving = useRef(false);
+  const touchViewport = useRef<number | null>(null);
   const sync = useRef<(() => void) | null>(null);
   const previous = useRef<number | null>(null);
 
@@ -43,10 +47,9 @@ export function useSheetScroll(
     let frame = 0;
     let timer = 0;
     let position = NaN;
-    let touch: { offset: number; time: number } | undefined;
+    let touch: { offset: number; time: number; y: number } | undefined;
     let dragging = false;
     let attempted = false;
-    let kept = false;
     let mouse: { x: number; y: number; offset: number; time: number } | undefined;
     let wheelStart: number | undefined;
     let suppressClick = false;
@@ -60,7 +63,7 @@ export function useSheetScroll(
 
     const update = () => {
       const { state, points, base } = current.current;
-      const offset = scroller.scrollTop;
+      const offset = Math.max(0, Math.min(scroller.scrollTop, Math.max(...points)));
       scroller.style.setProperty('--truesheet-reveal', `${offset + base}px`);
       const overlay = state.overlay.current;
       if (overlay) {
@@ -133,13 +136,17 @@ export function useSheetScroll(
       if (!state.dismissible || below <= 0) return false;
       const short = state.dismissThreshold === 'short';
       const distance = short ? 56 : (points[0]! + base - state.gap) / 2;
-      if (below <= distance && velocity <= (short ? 0.125 : 0.4)) return false;
+      const flick =
+        below >= (short ? PULL_DISTANCE : FLICK_DISTANCE) &&
+        velocity > (short ? 0.125 : FLICK_SPEED);
+      if (below <= distance && !flick) return false;
       state.onDismiss();
       return true;
     };
 
     const finish = () => {
       if (touch || mouse) return;
+      scroller.removeAttribute('data-truesheet-hold');
       window.clearTimeout(timer);
       const { state, points } = current.current;
       if (!state.open || !points.length || !scroller.clientHeight) return;
@@ -149,9 +156,7 @@ export function useSheetScroll(
       const offset = scroller.scrollTop;
       const start = wheelStart;
       wheelStart = undefined;
-      // A touch release already decided to keep the sheet. Momentum can still snap to the hidden marker.
-      const decided = kept;
-      kept = false;
+      touchViewport.current = null;
       // Ignore scrollend from a previous scroll interrupted by a programmatic resize.
       if (moving.current) {
         if (Math.abs(offset - points[state.index]!) <= 1) {
@@ -160,9 +165,10 @@ export function useSheetScroll(
         }
         return;
       }
-      if (decided || !dismissOnRelease(0)) {
+      // Touch and mouse decide dismissal on release, before momentum scrolling.
+      if (start == null || !dismissOnRelease(0)) {
         const delta = start == null ? 0 : offset - start;
-        settle(Math.abs(delta) >= 56 ? Math.sign(delta) : 0);
+        settle(Math.abs(delta) >= FLICK_DISTANCE ? Math.sign(delta) : 0);
       }
       attempted = false;
     };
@@ -178,8 +184,17 @@ export function useSheetScroll(
       if (!state.open || !points.length || !scroller.clientHeight) return;
       const interactive =
         !moving.current && state.draggable && (touch || mouse || wheelStart != null);
-      if (interactive && Math.abs(scroller.scrollTop - points[state.index]!) > 1) {
-        scroller.removeAttribute('data-truesheet-resizing');
+      // Trackpad momentum arrives as more wheel ticks, with native snapping disabled.
+      if (interactive && wheelStart != null) {
+        const { lower, upper } = adjacentStops(points, wheelStart);
+        const offset = Math.max(lower, Math.min(upper, scroller.scrollTop));
+        if (offset !== scroller.scrollTop) scroller.scrollTop = offset;
+      }
+      if (interactive) {
+        if (Math.abs(scroller.scrollTop - points[state.index]!) > 1) {
+          scroller.removeAttribute('data-truesheet-resizing');
+        }
+        if (touch) touchViewport.current ??= window.innerHeight;
       }
       update();
       if (interactive) {
@@ -187,18 +202,44 @@ export function useSheetScroll(
           dragging = true;
           state.onDrag();
         }
-        if (!state.dismissible && points[0]! - scroller.scrollTop >= 24) attempted = true;
+        if (!state.dismissible && points[0]! - scroller.scrollTop >= PULL_DISTANCE)
+          attempted = true;
       }
       scheduleFinish();
     };
 
     const startTouch = (event: TouchEvent) => {
       wheelStart = undefined;
+      const { state, points } = current.current;
+      const offset = scroller.scrollTop;
       scroller.style.scrollSnapType = 'y mandatory';
-      touch = { offset: scroller.scrollTop, time: event.timeStamp };
+      // Limit native momentum to the current marker until the drag is deliberate.
+      if (points.length > 1 && Math.abs(offset - points[state.index]!) <= 1) {
+        scroller.setAttribute('data-truesheet-hold', 'active');
+      } else {
+        scroller.removeAttribute('data-truesheet-hold');
+      }
+      touch = { offset, time: event.timeStamp, y: event.touches[0]!.clientY };
       moving.current = false;
       attempted = false;
-      kept = false;
+      touchViewport.current = null;
+    };
+    const moveTouch = (event: TouchEvent) => {
+      if (!touch) return;
+      const hold = scroller.getAttribute('data-truesheet-hold');
+      if (!hold) return;
+      const { state, points } = current.current;
+      const delta = touch.y - event.touches[0]!.clientY;
+      const nearest = points[closestIndex(points, touch.offset + delta, state.index)]!;
+      const { lower, upper } = adjacentStops(points, points[state.index]!);
+      if (nearest < lower || nearest > upper) {
+        scroller.removeAttribute('data-truesheet-hold');
+      } else if (
+        hold === 'active' &&
+        (Math.abs(delta) >= FLICK_DISTANCE || nearest !== points[state.index])
+      ) {
+        scroller.setAttribute('data-truesheet-hold', 'near');
+      }
     };
     const endTouch = (event: TouchEvent) => {
       const start = touch;
@@ -206,12 +247,12 @@ export function useSheetScroll(
       const dragged = dragging;
       release();
       if (dragged && start && event.type === 'touchend') {
-        const velocity =
-          (start.offset - scroller.scrollTop) / Math.max(1, event.timeStamp - start.time);
+        const delta = start.offset - scroller.scrollTop;
+        const velocity = delta / Math.max(1, event.timeStamp - start.time);
         if (dismissOnRelease(velocity)) return;
-        kept = true;
       }
       if (dragged) scheduleFinish();
+      else scroller.removeAttribute('data-truesheet-hold');
     };
 
     // Desktop browsers don't pan overflow containers on a mouse drag.
@@ -269,10 +310,13 @@ export function useSheetScroll(
         if (wheelStart != null) scheduleFinish();
         return;
       }
-      const velocity = (start.y - event.clientY) / Math.max(1, event.timeStamp - start.time);
+      const delta = scroller.scrollTop - start.offset;
+      const velocity = delta / Math.max(1, event.timeStamp - start.time);
       release();
       if (dismissOnRelease(-velocity)) return;
-      settle(Math.abs(velocity) > 0.4 ? Math.sign(velocity) : 0);
+      settle(
+        Math.abs(delta) >= FLICK_DISTANCE && Math.abs(velocity) > FLICK_SPEED ? Math.sign(delta) : 0
+      );
     };
 
     const onClick = (event: MouseEvent) => {
@@ -320,6 +364,7 @@ export function useSheetScroll(
     );
     scroller.addEventListener('wheel', onWheel, { passive: false, signal });
     scroller.addEventListener('touchstart', startTouch, { passive: true, signal });
+    scroller.addEventListener('touchmove', moveTouch, { passive: true, signal });
     scroller.addEventListener('touchend', endTouch, { signal });
     scroller.addEventListener('touchcancel', endTouch, { signal });
     scroller.addEventListener('pointerdown', startMouse, { signal });
@@ -342,6 +387,7 @@ export function useSheetScroll(
     frame = requestAnimationFrame(trackAnimation);
     return () => {
       controller.abort();
+      touchViewport.current = null;
       previous.current = null;
       sync.current = null;
       window.clearTimeout(timer);
@@ -352,6 +398,17 @@ export function useSheetScroll(
   useLayoutEffect(() => {
     if (!scroller || !open) return;
     const animate = previous.current != null && previous.current !== activeIndex;
+    // The browser toolbar can resize the viewport mid-fling. Keep the native scroll in flight.
+    if (
+      !animate &&
+      touchViewport.current != null &&
+      touchViewport.current !== window.innerHeight &&
+      !current.current.state.keyboardViewport
+    ) {
+      sync.current?.();
+      return;
+    }
+    if (animate) scroller.removeAttribute('data-truesheet-hold');
     previous.current = activeIndex;
     moving.current = animate && Math.abs(scroller.scrollTop - target) > 1;
     if (!moving.current) scroller.style.scrollSnapType = '';

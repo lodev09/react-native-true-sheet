@@ -54,3 +54,13 @@ export function closestIndex(points: number[], offset: number, active: number) {
   }
   return nearest;
 }
+
+export function adjacentStops(points: number[], offset: number) {
+  let lower = 0;
+  let upper = Infinity;
+  for (const point of points) {
+    if (point < offset - 1) lower = Math.max(lower, point);
+    if (point > offset + 1) upper = Math.min(upper, point);
+  }
+  return { lower, upper };
+}

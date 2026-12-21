@@ -14,7 +14,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Presence } from '@radix-ui/react-presence';
 import type { DismissThreshold, SheetDetent } from '../TrueSheet.types';
 import { SHEET_TRANSITION } from './constants';
-import { getDetentGeometry, getServerHeight } from './detents';
+import { adjacentStops, getDetentGeometry, getServerHeight } from './detents';
 import { useIsHydrated } from './hydration';
 import type { KeyboardViewport } from './keyboard';
 import { useSheetScroll } from './scroll';
@@ -176,6 +176,7 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
   const base = dismissible ? 0 : Math.max(0, min + gap - 48);
   const points = positions.map((y) => windowH - y - base);
   const target = points[index] ?? 0;
+  const { lower, upper } = adjacentStops(points, target);
   const serverHeight = getServerHeight(snapPoints[index] ?? 1, gap, maxContentHeight);
   useSheetScroll(scroller, state, points, base);
 
@@ -211,9 +212,14 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
             } as CSSProperties
           }
         >
-          {dismissible && <div data-truesheet-snap="" />}
           {points.map((point, i) => (
-            <div key={i} data-truesheet-snap="" style={{ top: point }} />
+            <div
+              key={i}
+              data-truesheet-snap={
+                point === target ? 'active' : point < lower || point > upper ? 'far' : 'near'
+              }
+              style={{ top: point }}
+            />
           ))}
           <div data-truesheet-track="">
             <div data-truesheet-size="">

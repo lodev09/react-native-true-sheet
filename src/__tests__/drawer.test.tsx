@@ -192,11 +192,14 @@ describe('web scroll snapping', () => {
       getAnimations: () => [],
     };
     Object.assign(window, { addEventListener: node.addEventListener });
+    const attributes = new Map<string, string>();
     const scroller = {
       ...node,
       clientHeight: 1000,
       toggleAttribute: jest.fn(),
-      removeAttribute: jest.fn(),
+      setAttribute: (key: string, value: string) => attributes.set(key, value),
+      removeAttribute: jest.fn((key: string) => attributes.delete(key)),
+      getAttribute: (key: string) => attributes.get(key),
       scrollTop: 0,
       parentElement: node,
       querySelector: () => ({
@@ -223,7 +226,7 @@ describe('web scroll snapping', () => {
       { initialProps: state }
     );
     const fire = (type: string, timeStamp = 0, event = {}) =>
-      act(() => events[type]!({ type, timeStamp, ...event }));
+      act(() => events[type]!({ type, timeStamp, touches: [{ clientY: 700 }], ...event }));
     return { scroller, state, overlay, fire, ...result };
   }
 
@@ -266,6 +269,54 @@ describe('web scroll snapping', () => {
     expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
   });
 
+  it('keeps the revealed height within the scroll range during elastic overscroll', () => {
+    const { scroller, fire } = setup();
+    scroller.scrollTop = 1033;
+    fire('scroll');
+    expect(scroller.style.setProperty).toHaveBeenLastCalledWith('--truesheet-reveal', '1000px');
+    scroller.scrollTop = -30;
+    fire('scroll');
+    expect(scroller.style.setProperty).toHaveBeenLastCalledWith('--truesheet-reveal', '0px');
+  });
+
+  it('limits momentum without blocking deliberate drags across multiple detents', () => {
+    const { scroller, fire } = setup();
+    fire('touchstart');
+    fire('touchmove', 20, { touches: [{ clientY: 660 }] });
+    scroller.scrollTop = 340;
+    fire('scroll');
+    fire('touchend', 30);
+    expect(scroller.getAttribute('data-truesheet-hold')).toBe('active');
+    scroller.scrollTop = 300;
+    fire('scrollend');
+    expect(scroller.getAttribute('data-truesheet-hold')).toBeUndefined();
+
+    fire('touchstart', 500);
+    fire('touchmove', 550, { touches: [{ clientY: 620 }] });
+    expect(scroller.getAttribute('data-truesheet-hold')).toBe('near');
+    fire('touchmove', 800, { touches: [{ clientY: 100 }] });
+    expect(scroller.getAttribute('data-truesheet-hold')).toBeUndefined();
+  });
+
+  it('preserves momentum when the browser toolbar hides during a snap', () => {
+    const { scroller, state, fire, rerender } = setup();
+    const height = window.innerHeight;
+    fire('touchstart');
+    scroller.scrollTop = 420;
+    fire('scroll');
+    fire('touchend', 125);
+    try {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height + 56 });
+      rerender({ ...state, contentHeight: 317 });
+      expect(scroller.scrollTop).toBe(420);
+      scroller.scrollTop = 600;
+      fire('scrollend');
+      expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+    }
+  });
+
   it('does not emit a drag or select intermediate stops during resize', () => {
     const { scroller, state, rerender, fire } = setup();
     rerender({ ...state, index: 2 });
@@ -301,6 +352,31 @@ describe('web scroll snapping', () => {
     }
   );
 
+  it.each([15, 80])('requires travel as well as speed for a %i px mouse flick', (distance) => {
+    const { fire, state } = setup();
+    fire('pointerdown', 0, { ...mouseDown, clientY: 700 });
+    fire('pointermove', 10, { ...mouseMove, clientY: 700 - distance });
+    fire('scroll');
+    fire('pointerup', 20, { clientY: 700 - distance });
+    expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(distance === 80 ? 1 : 0);
+  });
+
+  it.each([
+    { index: 0, offset: 1000 },
+    { index: 2, offset: 0 },
+  ])('stops wheel momentum at the next detent from index $index', ({ index, offset }) => {
+    const { scroller, state, fire } = setup({ ...drawerState(), index });
+    for (let i = 0; i < 3; i++) {
+      fire('wheel', i * 40, { deltaY: offset - scroller.scrollTop });
+      scroller.scrollTop = offset;
+      fire('scroll');
+      expect(scroller.scrollTop).toBe(600);
+    }
+    act(() => jest.advanceTimersByTime(120));
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
+    expect(state.onDismiss).not.toHaveBeenCalled();
+  });
+
   it('settles a wheel gesture once, even when each tick emits scrollend', () => {
     const { scroller, state, fire } = setup();
     for (let i = 0; i < 3; i++) {
@@ -334,7 +410,24 @@ describe('web scroll snapping', () => {
     }
   );
 
-  it('keeps the sheet when momentum after a kept touch release snaps to the hidden marker', () => {
+  it.each([
+    { threshold: 'half', distance: 20, dismiss: false },
+    { threshold: 'half', distance: 80, dismiss: true },
+    { threshold: 'short', distance: 10, dismiss: false },
+    { threshold: 'short', distance: 35, dismiss: true },
+  ] as const)(
+    'checks $threshold dismissal after a fast $distance px flick',
+    ({ threshold, distance, dismiss }) => {
+      const { scroller, state, fire } = setup({ ...drawerState(), dismissThreshold: threshold });
+      fire('touchstart');
+      scroller.scrollTop -= distance;
+      fire('scroll');
+      fire('touchend', 30);
+      expect(state.onDismiss).toHaveBeenCalledTimes(Number(dismiss));
+    }
+  );
+
+  it('keeps the sheet when momentum carries it below the dismissal threshold after release', () => {
     const { scroller, state, fire } = setup();
     fire('touchstart');
     scroller.scrollTop -= 80;
