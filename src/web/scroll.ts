@@ -231,6 +231,17 @@ export function useSheetScroll(
           scroller.removeAttribute('data-truesheet-resizing');
         }
         if (touch) touchViewport.current ??= window.innerHeight;
+        // Unlock the list now, but keep the wheel bounds until momentum ends.
+        if (
+          wheel &&
+          wheel.upper !== points[state.index] &&
+          scroller.scrollTop >= wheel.upper - 1 &&
+          wheel.upper === Math.max(...points) &&
+          drawer.querySelector('[data-truesheet-scrollable]')
+        ) {
+          scroller.scrollTop = wheel.upper;
+          settle(0, true);
+        }
       }
       update();
       if (interactive) {

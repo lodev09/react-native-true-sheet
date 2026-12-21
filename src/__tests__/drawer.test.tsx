@@ -196,6 +196,12 @@ describe('web scroll snapping', () => {
       matchMedia: () => ({ matches: false }),
     });
     const attributes = new Map<string, string>();
+    const drawer = {
+      ...node,
+      parentElement: node,
+      querySelector: jest.fn(),
+      getBoundingClientRect: () => ({ top: 1000 - scroller.scrollTop }),
+    };
     const scroller = {
       ...node,
       clientHeight: 1000,
@@ -205,11 +211,7 @@ describe('web scroll snapping', () => {
       getAttribute: (key: string) => attributes.get(key),
       scrollTop: 0,
       parentElement: node,
-      querySelector: () => ({
-        ...node,
-        parentElement: node,
-        getBoundingClientRect: () => ({ top: 1000 - scroller.scrollTop }),
-      }),
+      querySelector: () => drawer,
       style: { setProperty: jest.fn(), scrollSnapType: '' },
       setPointerCapture: jest.fn(),
       scrollTo: jest.fn(({ top }: ScrollToOptions) => {
@@ -229,7 +231,7 @@ describe('web scroll snapping', () => {
     );
     const fire = (type: string, timeStamp = 0, event = {}) =>
       act(() => events[type]!({ type, timeStamp, touches: [{ clientY: 700 }], ...event }));
-    return { scroller, state, overlay, fire, ...result };
+    return { scroller, drawer, state, overlay, fire, ...result };
   }
 
   it('animates intrinsic auto changes but follows the keyboard and user input directly', () => {
@@ -408,6 +410,32 @@ describe('web scroll snapping', () => {
     expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
     expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
     expect(state.onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('unlocks the list at full height and clamps the rest of the wheel flick', () => {
+    const { scroller, drawer, state, fire, rerender } = setup({ ...drawerState(), index: 1 });
+    drawer.querySelector.mockReturnValue({});
+    fire('wheel', 0, { deltaY: 450 });
+    scroller.scrollTop = 1050;
+    fire('scroll', 10);
+    expect(scroller.scrollTop).toBe(1000);
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(1);
+
+    fire('scrollend', 10);
+    rerender({ ...state, index: 2 });
+    fire('wheel', 20, { deltaY: 400 });
+    scroller.scrollTop = 1400;
+    fire('scroll', 30);
+    expect(scroller.style.setProperty).toHaveBeenLastCalledWith('--truesheet-reveal', '1000px');
+    fire('scrollend', 40);
+    act(() => jest.advanceTimersByTime(150));
+    expect(scroller.scrollTop).toBe(1000);
+    expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
+
+    fire('wheel', 200, { deltaY: 100 });
+    scroller.scrollTop = 1100;
+    fire('scroll', 210);
+    expect(scroller.style.setProperty).toHaveBeenLastCalledWith('--truesheet-reveal', '1008px');
   });
 
   it('settles a long wheel flick without another delay after momentum ends', () => {
