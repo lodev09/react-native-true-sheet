@@ -412,8 +412,11 @@ export function useSheetScroll(
       if (!wheel) {
         const { points, state } = current.current;
         wheel = adjacentStops(points, points[state.index]!);
-        // At the lowest detent the pull itself decides dismissal.
         scroller.style.scrollSnapType = wheel.lower ? '' : 'none';
+      }
+      // A single detent needs native rebound above it and a free pull below it for dismissal.
+      if (!wheel.lower && wheel.upper === Infinity) {
+        scroller.style.scrollSnapType = event.deltaY > 0 ? 'y mandatory' : 'none';
       }
       wheelInput = true;
       lastWheelTime = performance.now();

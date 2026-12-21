@@ -222,11 +222,11 @@ describe('web scroll snapping', () => {
     state.overlay.current = overlay as HTMLDivElement;
     const result = renderHook(
       (props: DrawerState) =>
-        useSheetScroll(scroller as unknown as HTMLDivElement, props, [
-          props.contentHeight,
-          600,
-          1000,
-        ]),
+        useSheetScroll(
+          scroller as unknown as HTMLDivElement,
+          props,
+          [props.contentHeight, 600, 1000].slice(0, props.snapPoints.length)
+        ),
       { initialProps: state }
     );
     const fire = (type: string, timeStamp = 0, event = {}) =>
@@ -410,6 +410,27 @@ describe('web scroll snapping', () => {
     expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
     expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
     expect(state.onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('lets a single detent rebound on an upward flick and dismiss on a downward pull', () => {
+    const { scroller, state, fire } = setup({
+      ...drawerState(),
+      snapPoints: ['auto'],
+      activeSnapPoint: 'auto',
+      dismissThreshold: 'short',
+    });
+    fire('wheel', 0, { deltaY: 400 });
+    expect(scroller.style.scrollSnapType).toBe('y mandatory');
+    scroller.scrollTop = 700;
+    fire('scroll', 10);
+    expect(scroller.style.setProperty).toHaveBeenLastCalledWith('--truesheet-reveal', '332px');
+
+    fire('wheel', 50, { deltaY: -480 });
+    expect(scroller.style.scrollSnapType).toBe('none');
+    scroller.scrollTop = 220;
+    fire('scroll', 60);
+    fire('scrollend', 70);
+    expect(state.onDismiss).toHaveBeenCalledTimes(1);
   });
 
   it('unlocks the list at full height and clamps the rest of the wheel flick', () => {
