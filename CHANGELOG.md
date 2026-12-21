@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 🐛 Bug fixes
+
+- **Android**: Sheets now handle keyboard changes when animation callbacks or IME insets are unavailable, and auto detents account for the bottom inset when the keyboard is open. ([#1122](https://github.com/lodev09/react-native-true-sheet/pull/1122) by [@rrmmx](https://github.com/rrmmx))
+
 ## 4.2.3
 
 ### 🐛 Bug fixes
