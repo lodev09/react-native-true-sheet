@@ -4,7 +4,7 @@
 
 ### 💡 Others
 
-- **Web**: Sheets use CSS scroll snap for touch and settle smoothly after mouse drags. Wheel and trackpad gestures move one detent at a time and dismiss directly from the release position. Dragging past a limit meets resistance, and pausing before release prevents a flick. Updated the web guide and `truesheet-usage` skill.
+- **Web**: Sheets snap one detent per wheel or trackpad gesture and let content scroll immediately at full height. ([#1121](https://github.com/lodev09/react-native-true-sheet/pull/1121) by [@lodev09](https://github.com/lodev09))
 
 ## 4.2.3
 
