@@ -1,8 +1,12 @@
 export const drawerStyles = /* css */ `
+/* The scroller clips itself. Clipping here too stops Chrome on Android from treating a scroller
+   as large as the screen as the page: pulling the sheet would refresh the page or resize it by
+   hiding the toolbar. */
 [data-truesheet-wrapper] {
   position: fixed;
   left: 0;
   right: 0;
+  overflow-y: clip;
   pointer-events: none;
 }
 
