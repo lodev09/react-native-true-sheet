@@ -1,18 +1,29 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { DrawerState } from './drawer';
-import { adjacentStops, closestIndex, rubberBand } from './detents';
+import { SHEET_DURATION, SHEET_EASING } from './constants';
+import { closestIndex, nextIndex } from './detents';
 import { revealFocusedElement } from './keyboard';
 
 const EDITABLE = 'input,textarea,select,[contenteditable]:not([contenteditable="false"])';
-const SCROLL_KEYS = new Set([' ', 'PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown']);
-const FLICK_DISTANCE = 56;
+const SCROLL_UP_KEYS = new Set(['PageUp', 'Home', 'ArrowUp']);
+const SCROLL_DOWN_KEYS = new Set(['PageDown', 'End', 'ArrowDown']);
+const ATTEMPT_DISTANCE = 24;
+// Browsers take any fling to the next snap point. Below this, a drag returns to its detent.
+const HOLD_DISTANCE = 56;
 const FLICK_SPEED = 0.6; // px/ms
-const PULL_DISTANCE = 24;
-const SHORT_DISMISS_DISTANCE = 56;
-const VELOCITY_WINDOW = 100; // ms
-const WHEEL_RESISTANCE = 0.08;
-const WHEEL_TICK_GAP = 90; // ms
-const WHEEL_SETTLE_DURATION = 180; // ms
+const FLICK_TRAVEL = 300; // ms
+const SAMPLE_TIME = 8; // ms
+const IDLE_DELAY = 120; // ms
+// A mouse wheel tick is 100px or less, divided by the display's scale
+const WHEEL_DISTANCE = 40;
+
+export interface ScrollGeometry {
+  // Scroll offset of each detent
+  points: number[];
+  // Revealed height at scroll offset 0. Like all revealed heights, it includes the bottom gap.
+  origin: number;
+  dismissDistance: number;
+}
 
 const getUserSelect = (element: Element) => {
   const { userSelect, webkitUserSelect } = getComputedStyle(element);
@@ -32,343 +43,293 @@ const isSelectable = (pressed: Element, drawer: Element) => {
   return value !== 'none' && value !== getUserSelect(drawer);
 };
 
+/**
+ * The sheet is the scroller's content and its detents are snap points, so the browser moves it
+ * without waiting for the main thread. This follows the scroll offset with everything that can be
+ * a frame late, and moves the sheet itself only for mouse drags, wheels, and `resize()`.
+ */
 export function useSheetScroll(
   scroller: HTMLDivElement | null,
-  drawerState: DrawerState,
-  offsets: number[],
-  viewportHeight: number
+  state: DrawerState,
+  geometry: ScrollGeometry
 ) {
-  const inputs = { state: drawerState, points: offsets };
-  const current = useRef(inputs);
-  const { open, index: activeIndex, keyboardViewport } = drawerState;
-  const target = offsets[activeIndex] ?? 0;
-  const moving = useRef(false);
-  const wheelSnap = useRef(false);
-  const touchViewport = useRef<number | null>(null);
-  const sync = useRef<(() => void) | null>(null);
-  const previous = useRef<number | null>(null);
+  const current = useRef({ state, geometry });
+  const controls = useRef<{ place: (animate: boolean) => void; follow: () => boolean } | null>(
+    null
+  );
+  const placed = useRef<DrawerState | null>(null);
+  const { open, index, gap, keyboardViewport, contentHeight, snapPoints } = state;
 
   useLayoutEffect(() => {
-    const prev = current.current;
-    if (scroller && open && prev.points[prev.state.index] !== target) {
-      const detent = drawerState.snapPoints[activeIndex];
-      const prevDetent = prev.state.snapPoints[prev.state.index];
-      const contentResized =
-        detent === 'auto' &&
-        prevDetent === 'auto' &&
-        prev.state.contentHeight > 0 &&
-        prev.state.contentHeight !== drawerState.contentHeight;
-      const detentReplaced = prev.state.index === activeIndex && prevDetent !== detent;
-      const resize =
-        prev.state.open &&
-        prev.state.keyboardViewport === keyboardViewport &&
-        (contentResized || detentReplaced);
-      scroller.toggleAttribute('data-truesheet-resizing', resize);
-    }
-    current.current = inputs;
+    current.current = { state, geometry };
   });
 
   useLayoutEffect(() => {
     if (!scroller) return;
     const wrapper = scroller.parentElement!;
     const drawer = scroller.querySelector<HTMLElement>('[data-truesheet-drawer]')!;
-    const size = drawer.parentElement!;
+    const body = drawer.querySelector<HTMLElement>('[data-truesheet-body]')!;
+    const controller = new AbortController();
+    const { signal } = controller;
     let frame = 0;
-    let timer = 0;
+    let idleTimer = 0;
+    let wheelTimer = 0;
     let position = NaN;
-    let touch: { offset: number; y: number } | undefined;
+    let reveal = 0;
+    let slides: Animation[] = [];
+    // The user's scroll, momentum included
+    let scrolling = false;
     let dragging = false;
-    let attempted = false;
-    let mouse: { x: number; y: number; offset: number } | undefined;
-    let wheel: ReturnType<typeof adjacentStops> | undefined;
-    let lastWheelTime = 0;
-    let wheelInput = false;
-    let scrollEnded = true;
-    let awaitScrollEnd = false;
-    let samples: { offset: number; time: number }[] = [];
+    let deliberate = false;
     let suppressClick = false;
+    let touch: { x: number; y: number; offset: number; inner: boolean } | undefined;
+    let mouse: { x: number; y: number; last: number; offset: number } | undefined;
+    let motion = { offset: 0, time: 0, velocity: 0 };
+    let wheel: { inner: boolean; pull: number; done: boolean } | undefined;
 
-    const emit = () => {
-      const top = drawer.getBoundingClientRect().top;
-      if (top === position) return;
-      position = top;
-      current.current.state.onPositionChange(top);
+    const isBusy = () => Boolean(touch || mouse || wheel || scrolling);
+
+    const canScrollInside = (target: EventTarget | null, direction: number) => {
+      let node = target as HTMLElement | null;
+      for (; node && node !== scroller; node = node.parentElement) {
+        const room =
+          direction < 0 ? node.scrollTop : node.scrollHeight - node.clientHeight - node.scrollTop;
+        if (room >= 1 && /auto|scroll/.test(getComputedStyle(node).overflowY)) return true;
+      }
+      return false;
     };
 
-    // Writing scrollTop mid-snap fights the browser's momentum animation.
-    const scrollOffset = () =>
-      wheel && !moving.current
-        ? Math.max(wheel.lower, Math.min(wheel.upper, scroller.scrollTop))
-        : scroller.scrollTop;
-
-    const update = () => {
-      const { state, points } = current.current;
-      const scrolled = scrollOffset();
+    const update = (resting = false) => {
+      const {
+        state: { open: isOpen, onPositionChange, ...props },
+        geometry: { points, origin },
+      } = current.current;
+      const { top } = drawer.getBoundingClientRect();
       // WebKit rounds scrollTop to whole pixels
-      const nearest = points[closestIndex(points, scrolled, state.index)]!;
-      const offset = Math.abs(nearest - scrolled) < 1 ? nearest : scrolled;
-      const lowest = Math.min(...points);
-      const highest = Math.max(...points);
-      const resist = (distance: number) =>
-        wheelInput ? distance * WHEEL_RESISTANCE : rubberBand(distance, scroller.clientHeight);
-      // Past the largest detent, or below the lowest one of a locked sheet, the sheet resists.
-      let reveal = offset;
-      if (offset > highest) reveal = highest + resist(offset - highest);
-      else if (!state.dismissible && offset < lowest) reveal = lowest - resist(lowest - offset);
-      reveal = Math.max(0, reveal);
-      scroller.style.setProperty('--truesheet-reveal', `${reveal}px`);
-      const overlay = state.overlay.current;
+      const nearest = points[closestIndex(points, scroller.scrollTop, props.index)]!;
+      const offset = Math.abs(nearest - scroller.scrollTop) < 1 ? nearest : scroller.scrollTop;
+      const slide = slides.length
+        ? Number.parseFloat(getComputedStyle(drawer).translate.split(' ')[1] ?? '0')
+        : 0;
+      const scrollerTop = resting ? scroller.getBoundingClientRect().top : 0;
+
+      if (top !== position) {
+        position = top;
+        onPositionChange(top);
+      }
+      if (!isOpen || !scroller.clientHeight) return;
+
+      reveal = offset + origin - slide;
+      const lowest = origin + Math.min(...points);
+      const highest = origin + Math.max(...points);
+      const height = Math.max(lowest, Math.min(highest, reveal)) - props.gap;
+      body.style.height = `${height}px`;
+
+      const raised = props.gap > 0 && reveal > lowest + 1;
+      scroller.toggleAttribute('data-truesheet-raised', raised);
+      scroller.toggleAttribute('data-truesheet-moving', !resting);
+      // Mobile Safari only pans from a scroller that accepts touches itself. At rest, clip its hit
+      // area to the sheet so the page behind stays interactive. Keep a clip while it moves too:
+      // adding or removing one on touch makes Safari pan the sheet instead of the list inside.
+      const clipTop = resting ? `calc(${top - scrollerTop}px - var(--sheet-shadow))` : '0px';
+      const clipSide = raised ? 'var(--sheet-shadow)' : '0px';
+      const clipBottom = raised ? 'var(--sheet-gap)' : '0px';
+      scroller.style.clipPath = `inset(${clipTop} ${clipSide} ${clipBottom} round 0 0 var(--sheet-radius) var(--sheet-radius))`;
+
+      const overlay = props.overlay.current;
       if (overlay) {
-        const end = points[state.fadeFromIndex]!;
-        const start = points[state.fadeFromIndex - 1] ?? 0;
+        const end = origin + points[props.fadeFromIndex]!;
+        const start = props.fadeFromIndex > 0 ? origin + points[props.fadeFromIndex - 1]! : 0;
         const progress =
           end > start
             ? (reveal - start) / (end - start)
-            : Number(state.index >= state.fadeFromIndex);
+            : Number(props.index >= props.fadeFromIndex);
         overlay.style.opacity = String(Math.max(0, Math.min(1, progress)));
       }
-      emit();
-    };
-    sync.current = update;
-
-    const trackAnimation = () => {
-      emit();
-      if (
-        wrapper.getAnimations().some((a) => a.playState === 'running') ||
-        drawer.getAnimations().some((a) => a.playState === 'running') ||
-        size.getAnimations().some((a) => a.playState === 'running')
-      ) {
-        frame = requestAnimationFrame(trackAnimation);
-      } else {
-        frame = 0;
-      }
-    };
-    const startTracking = (event: Event) => {
-      if (
-        !frame &&
-        (event.target === wrapper || event.target === drawer || event.target === size)
-      ) {
-        frame = requestAnimationFrame(trackAnimation);
-      }
     };
 
-    const release = () => {
-      if (attempted) {
-        attempted = false;
-        current.current.state.onDismissAttempt();
+    const track = () => {
+      const animating = [wrapper, drawer].some((element) =>
+        element.getAnimations().some((animation) => animation.playState === 'running')
+      );
+      if (!animating) slides = [];
+      update(!animating && !isBusy());
+      frame = animating ? requestAnimationFrame(track) : 0;
+    };
+    const startTracking = () => {
+      if (!frame) frame = requestAnimationFrame(track);
+    };
+
+    // Jumps to the offset, then plays the distance back as a transform. Unlike a smooth scroll,
+    // it has the sheet's own curve in every browser and can't fight snapping.
+    const moveTo = (offset: number, animate: boolean) => {
+      const {
+        geometry: { points, origin },
+      } = current.current;
+      const from = reveal;
+      const to = offset + origin;
+      for (const slide of slides) slide.cancel();
+      slides = [];
+      scroller.scrollTop = offset;
+      if (animate && Math.abs(to - from) > 1) {
+        const lowest = origin + Math.min(...points);
+        const slideFrom = (element: Element, y: number) =>
+          element.animate(
+            { translate: [`0 ${y}px`, '0 0'] },
+            // Without the fill, the sheet can flash at the end position before the first frame
+            { duration: SHEET_DURATION, easing: SHEET_EASING, fill: 'backwards' }
+          );
+        slides = [slideFrom(drawer, to - from)];
+        // The footer stays at the bottom edge while the sheet slides under it
+        const footer = drawer.querySelector('[data-truesheet-footer]');
+        if (footer) slides.push(slideFrom(footer, Math.max(lowest, from) - Math.max(lowest, to)));
+        startTracking();
       }
-      if (!dragging) return;
+      update(!slides.length && !isBusy());
+    };
+
+    const place = (animate: boolean) => {
+      const {
+        state: { index: active },
+        geometry: { points },
+      } = current.current;
+      scrolling = false;
+      moveTo(points[active]!, animate);
+      scroller.removeAttribute('data-truesheet-snapping');
+    };
+
+    const goTo = (next: number) => {
+      const {
+        state: { index: active, snapPoints: detents, setActiveSnapPoint },
+      } = current.current;
+      if (next === active) place(true);
+      else setActiveSnapPoint(detents[next]!);
+    };
+
+    const dismissPast = (offset: number, velocity = 0) => {
+      const {
+        state: { dismissible, onDismiss },
+        geometry: { points, dismissDistance },
+      } = current.current;
+      const pull = Math.min(...points) - offset;
+      if (!dismissible || pull <= 0 || pull - velocity * FLICK_TRAVEL <= dismissDistance) {
+        return false;
+      }
+      onDismiss();
+      return true;
+    };
+
+    // Reports a pull of `distance` below the lowest detent of a sheet that can't be dismissed.
+    const attemptDismiss = (distance: number) => {
+      const {
+        state: { dismissible, onDismissAttempt },
+      } = current.current;
+      if (dismissible || distance < ATTEMPT_DISTANCE) return false;
+      onDismissAttempt();
+      return true;
+    };
+
+    const trackMotion = (time: number) => {
+      const { offset, time: lastTime, velocity } = motion;
+      if (time - lastTime < SAMPLE_TIME) return;
+      const speed = (scroller.scrollTop - offset) / (time - lastTime);
+      motion = {
+        offset: scroller.scrollTop,
+        time,
+        velocity: velocity ? (velocity + speed) / 2 : speed,
+      };
+    };
+    const startMotion = (time: number) => {
+      motion = { offset: scroller.scrollTop, time, velocity: 0 };
+    };
+
+    // Ends a drag. Returns its velocity, or nothing if it dismissed the sheet.
+    const release = (time: number) => {
+      // A drag that stops before release is not a flick
+      const velocity = deliberate && time - motion.time < IDLE_DELAY ? motion.velocity : 0;
+      deliberate = false;
+      if (!dragging) return velocity;
       dragging = false;
       current.current.state.onRelease();
+      return dismissPast(scroller.scrollTop, velocity) ? undefined : velocity;
     };
 
-    // Restoring mandatory snap mid-gesture jumps to the previous marker.
-    // Keep it disabled until the smooth scroll reaches its destination.
-    const settle = (direction: number, fromWheel = false) => {
-      const { state, points } = current.current;
-      const offset = scroller.scrollTop;
-      let index = state.draggable ? closestIndex(points, offset, state.index) : state.index;
-      if (index === state.index && direction) {
-        index = Math.max(0, Math.min(points.length - 1, index + direction));
-      }
-      if (index !== state.index) {
-        wheelSnap.current = fromWheel;
-        state.setActiveSnapPoint(state.snapPoints[index]!);
-      } else if (Math.abs(offset - points[index]!) > 1) {
-        moving.current = true;
-        scroller.scrollTo({ top: points[index], behavior: 'smooth' });
-      } else {
-        scroller.style.scrollSnapType = '';
-      }
+    const settle = () => {
+      window.clearTimeout(idleTimer);
+      const {
+        state: { open: isOpen, draggable, index: active, keyboardViewport: keyboard },
+        geometry: { points },
+      } = current.current;
+      if (!isOpen || touch || mouse || wheel) return;
+      scrolling = false;
+      const atRest = Math.abs(scroller.scrollTop - points[active]!) <= 1;
+      if (atRest && slides.length) return;
+      goTo(draggable ? closestIndex(points, scroller.scrollTop, active) : active);
+      if (keyboard) revealFocusedElement(drawer);
     };
-
-    const sample = (time: number) => {
-      samples.push({ offset: scroller.scrollTop, time });
-      while (time - samples[0]!.time > VELOCITY_WINDOW) samples.shift();
-    };
-    // Release speed in px/ms toward the hidden position. A drag that stops before release
-    // is not a flick.
-    const releaseVelocity = (time: number) => {
-      const first = samples.find((item) => time - item.time <= VELOCITY_WINDOW);
-      return first ? (first.offset - scroller.scrollTop) / Math.max(1, time - first.time) : 0;
-    };
-
-    const shouldDismiss = (velocity: number) => {
-      const { state, points } = current.current;
-      const below = points[0]! - scrollOffset();
-      if (!state.dismissible || below <= 0) return false;
-      const short = state.dismissThreshold === 'short';
-      const distance = short ? SHORT_DISMISS_DISTANCE : (points[0]! - state.gap) / 2;
-      const flick =
-        below >= (short ? PULL_DISTANCE : FLICK_DISTANCE) &&
-        velocity > (short ? 0.125 : FLICK_SPEED);
-      return below > distance || flick;
-    };
-
-    const finish = (event?: Event) => {
-      if (event) scrollEnded = true;
-      if (touch || mouse) return;
-      scroller.removeAttribute('data-truesheet-hold');
-      window.clearTimeout(timer);
-      const { state, points } = current.current;
-      if (!state.open || !points.length || !scroller.clientHeight) return;
-      const offset = scrollOffset();
-      const dismiss = wheel && !moving.current && shouldDismiss(0);
-      if (wheel && !moving.current && !dismiss) {
-        // Some browsers fire scrollend per tick. Count the gap from the last tick,
-        // so a native momentum scroll that has already settled needs no extra wait.
-        if (event) {
-          const remaining = WHEEL_TICK_GAP - (performance.now() - lastWheelTime);
-          if (remaining > 0) {
-            timer = window.setTimeout(finish, remaining);
-            return;
-          }
-        }
-        if (
-          wheel.lower &&
-          scroller.style.scrollSnapType !== 'none' &&
-          !points.some((point) => Math.abs(offset - point) <= 1)
-        )
-          return;
-        if (offset !== scroller.scrollTop) scroller.scrollTop = offset;
-      }
-      const delta = wheel ? offset - points[state.index]! : 0;
-      wheel = undefined;
-      release();
-      update();
-      if (state.keyboardViewport) revealFocusedElement(drawer);
-      touchViewport.current = null;
-      // Ignore scrollend from a previous scroll interrupted by a programmatic resize.
-      if (moving.current) {
-        if (Math.abs(offset - points[state.index]!) <= 1) {
-          moving.current = false;
-          scroller.style.scrollSnapType = '';
-        }
-        return;
-      }
-      if (dismiss) state.onDismiss();
-      else settle(Math.abs(delta) >= FLICK_DISTANCE ? Math.sign(delta) : 0, delta !== 0);
-      attempted = false;
-    };
-
-    // Older browsers lack scrollend. A pause with a finger still down is not a release.
-    const scheduleFinish = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(finish, 120);
+    // Older browsers lack scrollend
+    const scheduleSettle = () => {
+      window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(settle, IDLE_DELAY);
     };
 
     const onScroll = (event: Event) => {
-      scrollEnded = false;
-      const { state, points } = current.current;
-      if (!state.open || !points.length || !scroller.clientHeight) return;
-      // The browser can still scroll a locked sheet to reveal a focused field.
-      if (!state.draggable && !moving.current && !touch && !mouse) {
-        const rest = points[state.index]!;
-        if (Math.abs(scroller.scrollTop - rest) > 1) scroller.scrollTop = rest;
+      const {
+        state: { open: isOpen, draggable, index: active, onDrag, dismissThreshold },
+        geometry: { points },
+      } = current.current;
+      if (!isOpen || wheel) return;
+      const rest = points[active]!;
+      const moved = Math.abs(scroller.scrollTop - rest) > 1;
+      if (!draggable) {
+        // The browser can still scroll to reveal a focused field
+        if (moved) scroller.scrollTop = rest;
+        return;
       }
-      const interactive = !moving.current && state.draggable && (touch || mouse || wheel);
-      if (interactive) {
-        if (Math.abs(scroller.scrollTop - points[state.index]!) > 1) {
-          scroller.removeAttribute('data-truesheet-resizing');
+      if (!moved && !isBusy()) return;
+      scrolling = true;
+      const drag = touch ?? mouse;
+      if (drag) {
+        const hold = dismissThreshold === 'short' ? ATTEMPT_DISTANCE : HOLD_DISTANCE;
+        if (Math.abs(scroller.scrollTop - drag.offset) >= hold) {
+          deliberate = true;
+          if (touch) scroller.removeAttribute('data-truesheet-snapping');
         }
-        if (touch) touchViewport.current ??= window.innerHeight;
-        // Unlock the list now, but keep the wheel bounds until momentum ends.
-        if (
-          wheel &&
-          wheel.upper !== points[state.index] &&
-          scroller.scrollTop >= wheel.upper - 1 &&
-          wheel.upper === Math.max(...points) &&
-          drawer.querySelector('[data-truesheet-scrollable]')
-        ) {
-          scroller.scrollTop = wheel.upper;
-          settle(0, true);
-        }
+        dragging = true;
+        trackMotion(event.timeStamp);
+        onDrag();
+      } else {
+        scheduleSettle();
       }
       update();
-      if (interactive) {
-        const below = points[0]! - scrollOffset();
-        if (touch || mouse) {
-          dragging = true;
-          sample(event.timeStamp);
-          state.onDrag();
-        }
-        if (!state.dismissible && below >= PULL_DISTANCE) attempted = true;
-      }
-      // Wait for the browser to report release while fingers rest on the trackpad. Past a
-      // wheel bound the sheet already rests on its detent, so a pause is enough.
-      if (wheel && awaitScrollEnd && scrollOffset() === scroller.scrollTop) {
-        window.clearTimeout(timer);
-      } else scheduleFinish();
     };
 
     const startTouch = (event: TouchEvent) => {
-      const { state, points } = current.current;
-      if (!state.draggable) return;
-      wheel = undefined;
-      wheelInput = false;
-      const offset = scroller.scrollTop;
-      scroller.style.scrollSnapType = 'y mandatory';
-      // Limit native momentum to the current marker until the drag is deliberate.
-      if (points.length > 1 && Math.abs(offset - points[state.index]!) <= 1) {
-        scroller.setAttribute('data-truesheet-hold', 'active');
-      } else {
-        scroller.removeAttribute('data-truesheet-hold');
+      if (!current.current.state.draggable) return;
+      // Touch events stay on the element first touched, even after a drag unmounts it.
+      for (const type of ['touchend', 'touchcancel'] as const) {
+        event.target!.addEventListener(type, endTouch as EventListener, { signal });
       }
-      touch = { offset, y: event.touches[0]!.clientY };
-      samples = [];
-      sample(event.timeStamp);
-      moving.current = false;
-      attempted = false;
-      touchViewport.current = null;
-      for (const type of ['touchmove', 'touchend', 'touchcancel'] as const) {
-        event.target!.addEventListener(type, onDetachedTouch as EventListener, {
-          passive: true,
-          signal,
-        });
-      }
-    };
-    const moveTouch = (event: TouchEvent) => {
-      if (!touch) return;
-      const hold = scroller.getAttribute('data-truesheet-hold');
-      if (!hold) return;
-      const { state, points } = current.current;
-      const delta = touch.y - event.touches[0]!.clientY;
-      const nearest = points[closestIndex(points, touch.offset + delta, state.index)]!;
-      const { lower, upper } = adjacentStops(points, points[state.index]!);
-      if (nearest < lower || nearest > upper) {
-        scroller.removeAttribute('data-truesheet-hold');
-      } else if (
-        hold === 'active' &&
-        (Math.abs(delta) >= FLICK_DISTANCE || nearest !== points[state.index])
-      ) {
-        scroller.setAttribute('data-truesheet-hold', 'near');
-      }
+      if (touch) return;
+      const { clientX: x, clientY: y } = event.touches[0]!;
+      touch = { x, y, offset: scroller.scrollTop, inner: canScrollInside(event.target, -1) };
+      startMotion(event.timeStamp);
+      window.clearTimeout(idleTimer);
+      if (!scrolling) scroller.setAttribute('data-truesheet-snapping', 'hold');
+      update();
     };
     const endTouch = (event: TouchEvent) => {
-      if (!touch) return;
-      const remaining = Array.from(event.touches).find((item) =>
-        scroller.contains(item.target as Node)
-      );
-      if (remaining) {
-        touch = { offset: scroller.scrollTop, y: remaining.clientY };
+      if (!touch || Array.from(event.touches).some((t) => scroller.contains(t.target as Node))) {
         return;
       }
+      const start = touch;
       touch = undefined;
-      const dragged = dragging;
-      release();
-      if (dragged && event.type === 'touchend') {
-        if (shouldDismiss(releaseVelocity(event.timeStamp)))
-          return current.current.state.onDismiss();
+      const { clientX, clientY } = event.changedTouches[0]!;
+      const pull = clientY - start.y;
+      if (event.type === 'touchend' && !start.inner && pull > Math.abs(clientX - start.x)) {
+        attemptDismiss(pull - start.offset);
       }
-      if (dragged) scheduleFinish();
-      else scroller.removeAttribute('data-truesheet-hold');
-    };
-    // Touch events stay on the element first touched. If a drag unmounts it, they stop
-    // bubbling to the scroller.
-    const onDetachedTouch = (event: TouchEvent) => {
-      if (scroller.contains(event.target as Node)) return;
-      if (event.type === 'touchmove') moveTouch(event);
-      else endTouch(event);
+      if (release(event.timeStamp) != null) scheduleSettle();
     };
 
     // Desktop browsers don't pan overflow containers on a mouse drag.
@@ -397,12 +358,10 @@ export function useSheetScroll(
           (offsetY > pressed.clientHeight && offsetY < pressed.offsetHeight))
       )
         return;
-      mouse = { x: event.clientX, y: event.clientY, offset: scroller.scrollTop };
-      samples = [];
-      sample(event.timeStamp);
+      const { clientX: x, clientY: y } = event;
+      mouse = { x, y, last: y, offset: 0 };
     };
-    // WebKit autoscrolls during selection outside the viewport. Changing overflow
-    // during a sheet drag would restart its smooth scroll at zero on release.
+    // WebKit autoscrolls during selection outside the viewport.
     const onSelectStart = (event: Event) => {
       if (mouse) event.preventDefault();
     };
@@ -410,102 +369,109 @@ export function useSheetScroll(
       // A context menu or native popup can swallow the release.
       if (!event.buttons) return endMouse(event);
       if (!mouse) return;
-      const delta = mouse.y - Math.max(0, Math.min(event.clientY, window.innerHeight));
-      if (!suppressClick) {
-        const dx = event.clientX - mouse.x;
-        if (Math.abs(delta) < 4 && Math.abs(dx) < 4) return;
+      const y = Math.max(0, Math.min(event.clientY, window.innerHeight));
+      const starts = !suppressClick;
+      if (starts) {
+        const dx = Math.abs(event.clientX - mouse.x);
+        const dy = Math.abs(y - mouse.y);
+        if (dy < 4 && dx < 4) return;
         // Leave horizontal drags and pointers already captured to the content
-        if (
-          Math.abs(dx) > Math.abs(delta) ||
-          (event.target as Element).hasPointerCapture(event.pointerId)
-        ) {
-          endMouse(event);
+        if (dx > dy || (event.target as Element).hasPointerCapture(event.pointerId)) {
+          mouse = undefined;
           return;
         }
         suppressClick = true;
-        wheel = undefined;
-        wheelInput = false;
-        moving.current = false;
-        scroller.style.scrollSnapType = 'none';
+        scroller.setAttribute('data-truesheet-snapping', 'off');
         scroller.setPointerCapture(event.pointerId);
+        // Pick the sheet up where it is, even mid-slide
+        moveTo(reveal - current.current.geometry.origin, false);
+        mouse.offset = scroller.scrollTop;
       }
-      scroller.scrollTop = mouse.offset + delta;
+      mouse.last = y;
+      scroller.scrollTop = mouse.offset + mouse.y - y;
+      if (starts) startMotion(event.timeStamp);
     };
     const endMouse = (event: MouseEvent) => {
       scroller.removeAttribute('data-truesheet-selecting');
       if (!mouse) return;
-      const start = mouse;
+      const { offset, y, last } = mouse;
       mouse = undefined;
-      if (!suppressClick) {
-        if (wheel) scheduleFinish();
-        return;
-      }
-      const delta = scroller.scrollTop - start.offset;
-      const velocity = releaseVelocity(event.timeStamp);
-      release();
-      if (shouldDismiss(velocity)) return current.current.state.onDismiss();
-      const direction = -Math.sign(velocity);
-      settle(
-        delta * direction >= FLICK_DISTANCE && Math.abs(velocity) > FLICK_SPEED ? direction : 0
-      );
+      if (!suppressClick) return;
+      attemptDismiss(last - y - offset);
+      const velocity = release(event.timeStamp);
+      if (velocity == null) return;
+      const {
+        state: { index: active },
+        geometry: { points },
+      } = current.current;
+      const closest = closestIndex(points, scroller.scrollTop, active);
+      const flicked = closest === active && Math.abs(velocity) > FLICK_SPEED;
+      goTo(flicked ? nextIndex(points, active, Math.sign(velocity)) : closest);
     };
-
     const onClick = (event: MouseEvent) => {
       if (!suppressClick) return;
       suppressClick = false;
       event.preventDefault();
       event.stopPropagation();
     };
+
+    const endWheel = () => {
+      const { inner } = wheel!;
+      wheel = undefined;
+      if (!inner) settle();
+    };
+    // Browsers disagree on when a wheel gesture ends and which snap point it picks, and a single
+    // mouse wheel tick rarely reaches the next one. Move one detent per gesture instead.
+    const onWheel = (event: WheelEvent) => {
+      const {
+        state: { open: isOpen, draggable, dismissible, index: active },
+        geometry: { points },
+      } = current.current;
+      if (!isOpen || !draggable || mouse || event.ctrlKey) return;
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      window.clearTimeout(wheelTimer);
+      wheelTimer = window.setTimeout(endWheel, IDLE_DELAY);
+      wheel ??= { inner: canScrollInside(event.target, event.deltaY), pull: 0, done: false };
+      // A list keeps the gesture when it reaches its edge
+      if (!wheel.inner || !canScrollInside(event.target, event.deltaY)) event.preventDefault();
+      if (wheel.inner || wheel.done) return;
+      const unit = [1, 16, scroller.clientHeight][event.deltaMode]!;
+      wheel.pull += event.deltaY * unit;
+      const { pull } = wheel;
+      const next = nextIndex(points, active, Math.sign(pull));
+      if (next !== active && Math.abs(pull) >= WHEEL_DISTANCE) {
+        wheel.done = true;
+        goTo(next);
+      } else if (next !== active || (pull < 0 && dismissible)) {
+        const offset = points[active]! + pull;
+        scroller.setAttribute('data-truesheet-snapping', 'off');
+        moveTo(offset, Math.abs(event.deltaY * unit) >= WHEEL_DISTANCE);
+        wheel.done = dismissPast(offset);
+      } else {
+        wheel.done = attemptDismiss(-pull);
+      }
+    };
+
     // Keyboard scrolling would resize or dismiss the sheet. Inner scroll views keep it.
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (!SCROLL_KEYS.has(event.key)) return;
+      const space = event.key === ' ';
+      const up = SCROLL_UP_KEYS.has(event.key) || (space && event.shiftKey);
+      if (!up && !space && !SCROLL_DOWN_KEYS.has(event.key)) return;
       const focused = event.target as HTMLElement;
       if (!scroller.contains(focused)) return;
-      if (focused.closest(event.key === ' ' ? `${EDITABLE},button,summary` : EDITABLE)) return;
-      for (
-        let node: HTMLElement | null = focused;
-        node && node !== scroller;
-        node = node.parentElement
-      ) {
-        if (
-          node.scrollHeight > node.clientHeight &&
-          /auto|scroll/.test(getComputedStyle(node).overflowY)
-        )
-          return;
-      }
-      event.preventDefault();
-    };
-    const onWheel = (event: WheelEvent) => {
-      const { points, state } = current.current;
-      if (!event.deltaY || event.ctrlKey || mouse || !state.draggable) return;
-      if (!wheel) {
-        wheel = adjacentStops(points, points[state.index]!);
-        // WebKit can skip scrollend after a native snap, then skip it for the next gesture too.
-        awaitScrollEnd = 'onscrollend' in scroller && scrollEnded;
-      }
-      // The release picks the detent. Native snapping needs a longer pull, and WebKit can
-      // snap back mid-gesture, so only use it to rebound above the largest detent.
-      const rebound =
-        event.deltaY > 0 &&
-        wheel.upper === Infinity &&
-        scroller.scrollTop >= points[state.index]! - 1;
-      scroller.style.scrollSnapType = rebound ? 'y mandatory' : 'none';
-      wheelInput = true;
-      lastWheelTime = performance.now();
-      moving.current = false;
-      scheduleFinish();
+      if (focused.closest(space ? `${EDITABLE},button,summary` : EDITABLE)) return;
+      if (!canScrollInside(focused, up ? -1 : 1)) event.preventDefault();
     };
 
-    const controller = new AbortController();
-    const { signal } = controller;
+    const onAnimationStart = (event: Event) => {
+      if (event.target === wrapper || event.target === drawer) startTracking();
+    };
+
     scroller.addEventListener('scroll', onScroll, { signal });
-    scroller.addEventListener('scrollend', finish, { signal });
+    scroller.addEventListener('scrollend', settle, { signal });
     scroller.addEventListener('wheel', onWheel, { passive: false, signal });
     scroller.addEventListener('touchstart', startTouch, { passive: true, signal });
-    scroller.addEventListener('touchmove', moveTouch, { passive: true, signal });
-    scroller.addEventListener('touchend', endTouch, { signal });
-    scroller.addEventListener('touchcancel', endTouch, { signal });
     scroller.addEventListener('pointerdown', startMouse, { signal });
     scroller.addEventListener('selectstart', onSelectStart, { signal });
     window.addEventListener('pointermove', moveMouse, { signal });
@@ -515,78 +481,45 @@ export function useSheetScroll(
     scroller.addEventListener('contextmenu', endMouse, { signal });
     // On the window, after the content's React handlers have had the key.
     window.addEventListener('keydown', onKeyDown, { signal });
-    wrapper.addEventListener('animationstart', startTracking, { signal });
-    wrapper.addEventListener('transitionrun', startTracking, { signal });
-    size.addEventListener(
-      'transitionend',
-      (event) => {
-        if (event.target === size && event.propertyName === 'top') {
-          scroller.removeAttribute('data-truesheet-resizing');
-        }
+    wrapper.addEventListener('animationstart', onAnimationStart, { signal });
+    wrapper.addEventListener('transitionrun', onAnimationStart, { signal });
+
+    controls.current = {
+      place,
+      follow: () => {
+        if (isBusy()) update();
+        return isBusy();
       },
-      { signal }
-    );
-    frame = requestAnimationFrame(trackAnimation);
+    };
+    startTracking();
     return () => {
       controller.abort();
-      touchViewport.current = null;
-      previous.current = null;
-      sync.current = null;
-      window.clearTimeout(timer);
+      controls.current = null;
+      placed.current = null;
+      window.clearTimeout(idleTimer);
+      window.clearTimeout(wheelTimer);
       cancelAnimationFrame(frame);
     };
   }, [scroller]);
 
+  const { points, origin } = geometry;
+  const layoutKey = [...points, origin, gap].join();
   useLayoutEffect(() => {
-    if (!scroller || !open) return undefined;
-    const animate = previous.current != null && previous.current !== activeIndex;
-    // The browser toolbar can resize the viewport mid-fling. Keep the native scroll in flight.
-    if (
-      !animate &&
-      touchViewport.current != null &&
-      touchViewport.current !== window.innerHeight &&
-      !current.current.state.keyboardViewport
-    ) {
-      sync.current?.();
-      return undefined;
-    }
-    if (animate) scroller.removeAttribute('data-truesheet-hold');
-    previous.current = activeIndex;
-    const start = scroller.scrollTop;
-    const fromWheel = wheelSnap.current;
-    wheelSnap.current = false;
-    moving.current = animate && Math.abs(start - target) > 1;
-    // Native smooth scrolling grows slower with distance. Bound the remaining
-    // travel after a wheel flick from the unsnapped lowest detent.
-    if (
-      fromWheel &&
-      moving.current &&
-      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-      const began = performance.now();
-      const step = () => {
-        if (!moving.current) return;
-        const progress = Math.min(1, (performance.now() - began) / WHEEL_SETTLE_DURATION);
-        const remaining = (start - target) * (1 - progress) ** 3;
-        if (Math.abs(remaining) < 2) {
-          scroller.scrollTop = target;
-          return;
-        }
-        scroller.scrollTop = target + remaining;
-        frame = requestAnimationFrame(step);
-      };
-      sync.current?.();
-      let frame = requestAnimationFrame(step);
-      return () => cancelAnimationFrame(frame);
-    }
-    if (!moving.current) scroller.style.scrollSnapType = '';
-    scroller.scrollTo({ top: target, behavior: animate && !fromWheel ? 'smooth' : 'instant' });
-    sync.current?.();
-    return undefined;
-  }, [scroller, open, activeIndex, target]);
-
-  // The sheet's top follows the viewport's bottom edge without scrolling.
-  useLayoutEffect(() => {
-    if (open) sync.current?.();
-  }, [open, viewportHeight, keyboardViewport]);
+    if (!scroller) return;
+    const previous = placed.current;
+    placed.current = open ? state : null;
+    if (!open) return;
+    const moved = previous != null && previous.index !== index;
+    // The browser's toolbar or the content can resize mid-gesture. Settling catches up with it.
+    if (previous && !moved && controls.current!.follow()) return;
+    const detent = snapPoints[index];
+    const resized =
+      previous != null &&
+      previous.keyboardViewport === keyboardViewport &&
+      (previous.snapPoints[previous.index] !== detent ||
+        (detent === 'auto' &&
+          previous.contentHeight > 0 &&
+          previous.contentHeight !== contentHeight));
+    controls.current!.place(moved || resized);
+  }, [scroller, open, index, layoutKey, keyboardViewport]);
 }

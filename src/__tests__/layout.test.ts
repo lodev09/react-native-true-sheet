@@ -40,6 +40,9 @@ beforeEach(() => {
       },
     }),
   } as unknown as Document;
+  global.getComputedStyle = (() => ({
+    paddingBottom: '0px',
+  })) as unknown as typeof getComputedStyle;
   global.ResizeObserver = class {
     observe() {}
     disconnect() {}
@@ -74,7 +77,7 @@ function measureIframe(live: MockIframe) {
 describe('web content measurement', () => {
   it('skips virtualized row changes until the list can fit the viewport again', () => {
     const rows = { clientHeight: 1500 };
-    const scroller = { firstElementChild: rows, setAttribute: jest.fn() };
+    const scroller = { firstElementChild: rows, setAttribute: jest.fn(), style: {} };
     const content = { ...tree([]), contains: () => true };
     const measurement = document.createElement('div');
     const mutate = jest.fn();

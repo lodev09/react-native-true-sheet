@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { useEffect, useState } from 'react';
 
-import { FOOTER_INSET } from './layout';
+import { FOOTER_INSET, getVisibleHeight } from './layout';
 
 export interface KeyboardViewport {
   top: number;
@@ -102,6 +102,6 @@ export function revealFocusedElement(container: HTMLElement) {
   const footerInset = parseFloat(getComputedStyle(scroller).getPropertyValue(FOOTER_INSET)) || 0;
   const overflow =
     focused.getBoundingClientRect().bottom -
-    (scroller.getBoundingClientRect().bottom - footerInset);
+    (scroller.getBoundingClientRect().top + getVisibleHeight(scroller) - footerInset);
   if (overflow > 0) scroller.scrollTop += overflow;
 }

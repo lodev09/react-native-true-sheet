@@ -15,7 +15,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Presence } from '@radix-ui/react-presence';
 import type { DismissThreshold, SheetDetent } from '../TrueSheet.types';
 import { SHEET_TRANSITION } from './constants';
-import { adjacentStops, getDetentGeometry, getServerHeight } from './detents';
+import { getDetentGeometry, getServerHeight } from './detents';
 import { useIsHydrated } from './hydration';
 import type { KeyboardViewport } from './keyboard';
 import { useSheetScroll } from './scroll';
@@ -39,6 +39,7 @@ interface DrawerProps {
   fadeFromIndex: number;
   detachedWrapperStyle?: CSSProperties;
   gap: number;
+  shadowSize: number;
   contentHeight: number;
   peekHeight: number;
   maxContentHeight?: number;
@@ -51,6 +52,8 @@ export interface DrawerState extends DrawerProps {
   index: number;
   animated: boolean;
 }
+
+const SHORT_DISMISS_DISTANCE = 56;
 
 const Context = createContext<DrawerState | null>(null);
 
@@ -88,19 +91,23 @@ function Portal({ children, container }: { children?: ReactNode; container?: HTM
   return createPortal(children, container ?? document.body);
 }
 
+function pressDim({
+  dimmed,
+  index,
+  fadeFromIndex,
+  dismissible,
+  onDismiss,
+  setActiveSnapPoint,
+  snapPoints,
+}: DrawerState) {
+  if (!dimmed || index < fadeFromIndex) return;
+  if (dismissible) onDismiss();
+  else if (fadeFromIndex > 0) setActiveSnapPoint(snapPoints[fadeFromIndex - 1]!);
+}
+
 function Overlay({ style }: { style: CSSProperties }) {
-  const {
-    open,
-    overlay,
-    dimmed,
-    index,
-    fadeFromIndex,
-    animated,
-    dismissible,
-    onDismiss,
-    setActiveSnapPoint,
-    snapPoints,
-  } = useContext(Context)!;
+  const state = useContext(Context)!;
+  const { open, overlay, dimmed, index, fadeFromIndex, animated } = state;
   if (!dimmed) return null;
   const visible = index >= fadeFromIndex;
   return (
@@ -118,10 +125,7 @@ function Overlay({ style }: { style: CSSProperties }) {
             'pointerEvents': visible ? 'auto' : 'none',
           } as CSSProperties
         }
-        onClick={() => {
-          if (dismissible) onDismiss();
-          else if (fadeFromIndex > 0) setActiveSnapPoint(snapPoints[fadeFromIndex - 1]!);
-        }}
+        onClick={() => pressDim(state)}
       />
     </Presence>
   );
@@ -159,8 +163,10 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
     index,
     draggable,
     dismissible,
+    dismissThreshold,
     keyboardViewport,
     gap,
+    shadowSize,
     maxContentHeight,
     detachedWrapperStyle,
     setActiveSnapPoint,
@@ -168,21 +174,25 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
   } = state;
   const hydrated = useIsHydrated();
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-  const { windowH, effectiveH, positions } = getDetentGeometry(
+  const { effectiveH, positions } = getDetentGeometry(
     snapPoints,
     hydrated ? window.innerHeight : 0,
     state
   );
 
-  // scrollTop is the revealed height plus the bottom gap
   const heights = positions.map((y) => effectiveH - y);
-  const min = heights.length ? Math.min(...heights) : 0;
-  const max = heights.length ? Math.max(...heights) : 0;
-  const points = positions.map((y) => windowH - y);
-  const target = points[index] ?? 0;
-  const { lower, upper } = adjacentStops(points, target);
+  const min = Math.min(...heights);
+  const max = Math.max(...heights);
+  // The scroll starts with the sheet hidden or, when it can't be dismissed, at its lowest detent.
+  const origin = dismissible ? 0 : min + gap;
+  const points = heights.map((height) => height + gap - origin);
+  const dismissDistance =
+    dismissThreshold === 'short' ? Math.min(SHORT_DISMISS_DISTANCE, min / 2) : min / 2;
+  const scrollable = draggable && open && hydrated;
+  useSheetScroll(scroller, state, { points, origin, dismissDistance });
+
   const serverHeight = getServerHeight(snapPoints[index] ?? 1, gap, maxContentHeight);
-  useSheetScroll(scroller, state, points, windowH);
+  const px = (value: number, server = serverHeight) => (hydrated ? `${value}px` : server);
 
   return (
     <Presence present={open}>
@@ -198,58 +208,70 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
             'bottom': keyboardViewport ? undefined : 0,
             '--sheet-transition': SHEET_TRANSITION,
             '--sheet-gap': `${gap}px`,
-            '--sheet-min': `${min}px`,
-            '--sheet-max': `${max}px`,
+            '--sheet-min': px(min),
+            '--sheet-max': px(max),
+            '--sheet-height': px(heights[index]!),
+            '--sheet-origin': px(origin, `calc(${serverHeight} + ${gap}px)`),
+            '--sheet-shadow': `${shadowSize}px`,
+            '--sheet-radius': `${style.borderBottomLeftRadius ?? 0}px`,
           } as CSSProperties
         }
       >
         <div
           data-truesheet-scroll={hydrated ? 'live' : 'server'}
+          data-truesheet-detached={gap > 0 ? '' : undefined}
           ref={setScroller}
-          style={
-            {
-              'overflowY': draggable ? 'auto' : 'hidden',
-              // With nothing to scroll, a swipe would pan the page behind. Inner scroll views still pan.
-              'touchAction': draggable ? undefined : 'pinch-zoom',
-              '--truesheet-reveal': hydrated ? `${target}px` : `calc(${serverHeight} + ${gap}px)`,
-            } as CSSProperties
-          }
+          data-truesheet-fixed={scrollable ? undefined : ''}
+          // Around the sheet while it moves, and over its shadow at rest
+          onClick={(e) => {
+            if (e.target === e.currentTarget) pressDim(state);
+          }}
         >
           {points.map((point, i) => (
             <div
               key={i}
-              data-truesheet-snap={
-                point === target ? 'active' : point < lower || point > upper ? 'far' : 'near'
-              }
+              data-truesheet-snap={point === points[index] ? 'active' : 'near'}
               style={{ top: point }}
             />
           ))}
-          <div data-truesheet-track="">
-            <div data-truesheet-size="">
-              <Dialog.Content
-                forceMount
-                ref={ref}
-                data-truesheet-drawer=""
-                data-truesheet-scroll-locked={draggable && heights[index] !== max ? '' : undefined}
-                aria-describedby={undefined}
-                style={{ ...style, '--sheet-top': `${positions[index]}px` } as CSSProperties}
-                onOpenAutoFocus={(e) => e.preventDefault()}
-                onInteractOutside={(e) => e.preventDefault()}
-                onEscapeKeyDown={(e) => {
-                  if (dismissible) return;
-                  e.preventDefault();
-                  if (index > 0) setActiveSnapPoint(snapPoints[0]!);
-                  else onDismissAttempt();
-                }}
-              >
-                {children}
-              </Dialog.Content>
-            </div>
-          </div>
+          <Dialog.Content
+            forceMount
+            ref={ref}
+            data-truesheet-drawer=""
+            data-truesheet-scroll-locked={draggable && heights[index] !== max ? '' : undefined}
+            aria-describedby={undefined}
+            style={{ ...style, '--sheet-top': `${positions[index]}px` } as CSSProperties}
+            onOpenAutoFocus={(e) => e.preventDefault()}
+            onInteractOutside={(e) => e.preventDefault()}
+            onEscapeKeyDown={(e) => {
+              if (dismissible) return;
+              e.preventDefault();
+              if (index > 0) setActiveSnapPoint(snapPoints[0]!);
+              else onDismissAttempt();
+            }}
+          >
+            {children}
+          </Dialog.Content>
         </div>
       </div>
     </Presence>
   );
 });
 
-export const Drawer = { Root, Portal, Overlay, Content, Handle, Title: Dialog.Title };
+/** The visible part of the sheet, which ends at the bottom edge. */
+function Body({ children }: { children: ReactNode }) {
+  return <div data-truesheet-body="">{children}</div>;
+}
+
+/** Pinned to the bottom edge while the sheet moves, down to its lowest detent. */
+function Footer({ children }: { children: ReactNode }) {
+  return (
+    <div data-truesheet-footer-track="">
+      <div data-truesheet-footer="">
+        <div>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export const Drawer = { Root, Portal, Overlay, Content, Body, Footer, Handle, Title: Dialog.Title };

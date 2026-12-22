@@ -4,7 +4,7 @@
 
 ### 💡 Others
 
-- **Web**: Sheets snap one detent per wheel or trackpad gesture and let content scroll immediately at full height. ([#1121](https://github.com/lodev09/react-native-true-sheet/pull/1121) by [@lodev09](https://github.com/lodev09))
+- **Web**: Touch drags no longer drop frames while the page is busy: the browser now moves the sheet itself. Sheets also snap one detent per wheel or trackpad gesture and let content scroll immediately at full height. ([#1121](https://github.com/lodev09/react-native-true-sheet/pull/1121) by [@lodev09](https://github.com/lodev09))
 
 ## 4.2.3
 

@@ -6,28 +6,15 @@ export const drawerStyles = /* css */ `
   pointer-events: none;
 }
 
-/* Follows the drawer's stacking transform so the clipped hit area moves with it. */
-@property --sheet-shift {
-  syntax: '<length>';
-  inherits: false;
-  initial-value: 0px;
-}
-
-/* Mobile browsers need the scrollport itself to accept touches. Clip its hit
-   area so the page stays interactive behind an undimmed sheet. */
+/* Wider than the sheet to leave room for its shadow. */
 [data-truesheet-scroll] {
   position: absolute;
-  inset: 0;
+  inset: 0 calc(-1 * var(--sheet-shadow));
   pointer-events: auto;
-  clip-path: inset(
-    calc(100% - var(--truesheet-reveal) + var(--sheet-shift, 0px)) 0
-      clamp(0px, var(--truesheet-reveal) - var(--sheet-min), var(--sheet-gap))
-  );
-  transition: --sheet-shift var(--sheet-transition);
   scroll-snap-type: y mandatory;
-  overflow-x: hidden;
+  overflow: hidden auto;
   overflow-anchor: none;
-  overscroll-behavior-y: none;
+  overscroll-behavior-y: contain;
   scrollbar-width: none;
 }
 
@@ -35,8 +22,18 @@ export const drawerStyles = /* css */ `
   display: none;
 }
 
+/* With nothing to scroll, a swipe would pan the page behind. Inner scroll views still pan. */
+[data-truesheet-fixed] {
+  overflow: hidden;
+  touch-action: pinch-zoom;
+}
+
+[data-truesheet-fixed],
+[data-truesheet-snapping='off'] {
+  scroll-snap-type: none;
+}
+
 [data-truesheet-snap] {
-  top: 0;
   position: absolute;
   width: 1px;
   height: 1px;
@@ -44,41 +41,67 @@ export const drawerStyles = /* css */ `
   scroll-snap-stop: always;
 }
 
-[data-truesheet-hold] > [data-truesheet-snap='far'],
-[data-truesheet-hold='active'] > [data-truesheet-snap='near'] {
+[data-truesheet-snapping='hold'] > [data-truesheet-snap='near'] {
   scroll-snap-align: none;
 }
 
-/* The scroll range is independent of the card. Keep both card edges in
-   the same frame even when the compositor scrolls ahead of layout. The
-   extra viewport above the largest detent is rubber band travel. */
 [data-truesheet-scroll='live']::after {
   content: '';
   display: block;
-  height: calc(var(--sheet-max) + var(--sheet-gap) + 100%);
+  height: calc(100% + var(--sheet-max) + var(--sheet-gap) - var(--sheet-origin));
 }
 
-[data-truesheet-track] {
-  position: sticky;
-  top: 0;
-  height: 100%;
-  overflow: clip;
-}
-
-[data-truesheet-size] {
+/* Always as tall as the largest detent. The part below the bottom edge is out of view. */
+[data-truesheet-drawer] {
   position: absolute;
-  inset: calc(100% - var(--truesheet-reveal)) 0 var(--sheet-gap);
-  min-height: var(--sheet-min);
+  top: calc(100% - var(--sheet-origin));
+  left: var(--sheet-shadow);
+  right: var(--sheet-shadow);
+  height: var(--sheet-max);
+  will-change: transform;
 }
 
-/* Keep the hit area and both edges in sync with the stack transform. */
-[data-truesheet-resizing] {
-  transition: clip-path var(--sheet-transition);
+/* A detached sheet shows its bottom edge. It floats as a whole at its lowest detent, and
+   the scroller clips it above that. */
+[data-truesheet-detached]:not([data-truesheet-raised]) > [data-truesheet-drawer] {
+  height: var(--sheet-min);
 }
 
-[data-truesheet-resizing] [data-truesheet-size] {
-  transition: top var(--sheet-transition), bottom var(--sheet-transition),
-    min-height var(--sheet-transition);
+[data-truesheet-body] {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--sheet-height);
+}
+
+/* The body's height can be a frame late. While it moves, extend a list below it so its rows
+   don't end early. The padding cancels out the margin, so nothing else moves. */
+[data-truesheet-moving] [data-truesheet-body] {
+  --truesheet-bleed: 100vh;
+}
+
+[data-truesheet-moving] [data-truesheet-body] [data-truesheet-scrollable] {
+  margin-bottom: calc(-1 * var(--truesheet-bleed));
+}
+
+[data-truesheet-footer-track] {
+  position: absolute;
+  inset: var(--sheet-min) 0 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+[data-truesheet-footer] {
+  position: sticky;
+  bottom: var(--sheet-gap);
+  height: 0;
+}
+
+[data-truesheet-footer] > div {
+  position: absolute;
+  inset: auto 0 0;
+  pointer-events: auto;
 }
 
 [data-truesheet-handle]::before {
@@ -92,10 +115,11 @@ export const drawerStyles = /* css */ `
 
 [data-truesheet-overlay] {
   touch-action: none;
+  will-change: opacity;
 }
 
 [data-truesheet-wrapper][data-open='true'][data-animated='true'] {
-  animation: truesheet-enter var(--sheet-transition);
+  animation: truesheet-enter var(--sheet-transition) backwards;
 }
 
 [data-truesheet-wrapper][data-open='false'] {
@@ -103,7 +127,7 @@ export const drawerStyles = /* css */ `
 }
 
 [data-truesheet-overlay][data-open='true'][data-animated='true'] {
-  animation: truesheet-fade-in var(--sheet-transition);
+  animation: truesheet-fade-in var(--sheet-transition) backwards;
 }
 
 [data-truesheet-overlay][data-open='false'] {
@@ -146,11 +170,6 @@ export const drawerStyles = /* css */ `
 }
 
 @media (pointer: fine) {
-  /* Chrome can start snapping before the first wheel event reaches the listener. */
-  [data-truesheet-scroll]:has(> [data-truesheet-snap='active']:first-child) {
-    scroll-snap-type: none;
-  }
-
   [data-truesheet-handle] {
     cursor: grab;
   }

@@ -74,7 +74,7 @@ import { revealFocusedElement, useKeyboardViewport } from './web/keyboard';
 import { observeSheetLayout } from './web/layout';
 import { resolveScrollable } from './scrollable';
 import { Drawer } from './web/drawer';
-import { getDetentGeometry } from './web/detents';
+import { getDetentGeometry, interpolateDetent } from './web/detents';
 
 // Resolves the user's `scrollableRef` to its scrollable DOM element. The
 // node's first child is the content container.
@@ -654,73 +654,15 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     [computeDetentGeometry]
   );
 
-  // Mirror Android: interpolate fractional index and detent from the drawer's
-  // top-Y so continuous position updates (drag, animation) carry smooth values
-  // between detent boundaries.
-  const interpolateFromPosition = useCallback(
-    (viewportPosition: number): { index: number; detent: number } => {
-      const { windowH, positions, values, wrapperTop } = computeDetentGeometry();
-      const position = viewportPosition - wrapperTop;
-      const count = positions.length;
-      if (count === 0) return { index: -1, detent: 0 };
-
-      // Absorb subpixel drift so a sheet at rest reports its exact detent. Browsers round
-      // `innerHeight`, so the drawer can rest a fraction of a pixel off its detent.
-      const resting = positions.findIndex((pos) => Math.abs(pos - position) < 1);
-      if (resting >= 0) return { index: resting, detent: values[resting]! };
-
-      const firstPos = positions[0]!;
-      const lastPos = positions[count - 1]!;
-
-      if (position > firstPos) {
-        // Two ranges: index spans the full animation (windowH of wrapper
-        // travel) so it's smooth for driving dependent animations end-to-end;
-        // detent tracks the sheet's visible-height ratio (windowH - firstPos)
-        // so its 0–values[0] fade has fine resolution while the sheet is still
-        // in view. Both clamp to keep outputs in [-1, 0].
-        const indexRaw = (position - firstPos) / windowH;
-        const detentRaw = (position - firstPos) / Math.max(1, windowH - firstPos);
-        const indexProgress = Math.max(0, Math.min(1, indexRaw));
-        const detentProgress = Math.max(0, Math.min(1, detentRaw));
-        return {
-          index: -indexProgress,
-          detent: Math.max(0, values[0]! * (1 - detentProgress)),
-        };
-      }
-
-      if (count === 1) return { index: 0, detent: values[0]! };
-
-      // Clamp into the segment range so subpixel drift at the boundaries
-      // resolves cleanly to the nearest segment edge (index 0 or count-1).
-      const clamped = Math.max(lastPos, Math.min(firstPos, position));
-
-      for (let i = 0; i < count - 1; i++) {
-        const pos = positions[i]!;
-        const nextPos = positions[i + 1]!;
-        if (clamped >= nextPos && clamped <= pos) {
-          const range = pos - nextPos;
-          const progress = range > 0 ? (pos - clamped) / range : 0;
-          const clampedProgress = Math.max(0, Math.min(1, progress));
-          return {
-            index: i + clampedProgress,
-            detent: values[i]! + clampedProgress * (values[i + 1]! - values[i]!),
-          };
-        }
-      }
-
-      return { index: count - 1, detent: values[count - 1]! };
-    },
-    [computeDetentGeometry]
-  );
-
   const sizedLayoutRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
 
   const handlePositionChange = useCallback(
     (position: number) => {
-      const { index, detent } = interpolateFromPosition(position);
+      const geometry = computeDetentGeometry();
+      const { index, detent } = interpolateDetent(geometry, position - geometry.wrapperTop);
       if (isOpenRef.current && !isPresentingRef.current) {
-        const { effectiveH, positions, wrapperTop } = computeDetentGeometry();
+        const { effectiveH, positions, wrapperTop } = geometry;
         setDisplayedBackgroundIndex((current) =>
           getDetentBackgroundIndex(
             effectiveH - (position - wrapperTop),
@@ -733,7 +675,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         nativeEvent: { index, position, detent, realtime: true },
       } as PositionChangeEvent);
     },
-    [interpolateFromPosition, computeDetentGeometry]
+    [computeDetentGeometry]
   );
 
   // Fire onMount once after first render. React-mount is the earliest point
@@ -964,12 +906,9 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       parentWrapper.style.clipPath = next;
     };
 
-    // The scroller's hit area is clipped separately from the drawer, so it shifts along.
-    const scroller = parent.closest<HTMLElement>('[data-truesheet-scroll]');
     const setShift = (shift: number) => {
       parent.style.transition = transition;
       parent.style.transform = shift ? `translateY(${shift}px)` : '';
-      scroller?.style.setProperty('--sheet-shift', `${shift}px`);
     };
 
     if (descendants.length === 0) {
@@ -1116,14 +1055,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
 
   const effectiveCornerRadius = cornerRadius ?? DEFAULT_CORNER_RADIUS;
 
-  // Shadow cast upward from the sheet's top edge toward the background. Matches
-  // Android's `elevation` semantics roughly — the sheet "lifts" off whatever is
-  // behind it. Scales linearly so higher elevation reads as more separation.
-  const dropShadow =
-    elevation > 0
-      ? `drop-shadow(0 ${-elevation}px ${elevation * 3}px rgba(0, 0, 0, 0.15))`
-      : undefined;
-
   const backgroundLayerStyle: React.CSSProperties = {
     position: 'absolute',
     inset: 0,
@@ -1154,15 +1085,11 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     };
   }, [dimColor, dimOpacity, dimBlur, colorScheme]);
 
+  // The shadow is cast upward from the sheet's top edge toward the background. Matches
+  // Android's `elevation` semantics roughly — the sheet "lifts" off whatever is
+  // behind it. Scales linearly so higher elevation reads as more separation.
   const mergedContentStyle = useMemo<React.CSSProperties>(
     () => ({
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      display: 'flex',
-      flexDirection: 'column',
       borderTopLeftRadius: effectiveCornerRadius,
       borderTopRightRadius: effectiveCornerRadius,
       borderBottomLeftRadius: effectiveDetached ? effectiveCornerRadius : 0,
@@ -1173,29 +1100,36 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       // tapping a button near the sheet bottom) can scroll-offset the drawer —
       // shifting content.
       overflow: 'clip',
-      // Lift content above iOS home indicator / bottom safe area when enabled.
-      // A relative footer owns the inset instead (see resolvedFooterStyle); an
-      // absolute footer floats over the content, so the content keeps its lift.
-      // A plugged scrollable keeps the lift too (contentInsetAdjustment
-      // 'automatic' | 'safe-area') — 'footer' | 'never' scroll edge-to-edge
-      // behind the indicator with user-applied content padding.
-      paddingBottom:
-        insetAdjustment === 'automatic' &&
-        !(footerOwnsInset && !absoluteFooter) &&
-        (!scrollableRef || insetBehavior === 'automatic' || insetBehavior === 'safe-area')
+      boxShadow:
+        elevation > 0 ? `0 ${-elevation}px ${elevation * 3}px rgba(0, 0, 0, 0.15)` : undefined,
+      // Continues an attached sheet below the bottom edge, where Safari's rubber band shows it.
+      // Unlike an element, the outset doesn't extend the scroll range.
+      borderImage: effectiveDetached
+        ? undefined
+        : `linear-gradient(${String(backgroundColor)}, ${String(backgroundColor)}) 1 / 0 0 100vh / 0 0 100vh`,
+    }),
+    [effectiveCornerRadius, effectiveDetached, elevation, backgroundColor]
+  );
+
+  // Lift content above iOS home indicator / bottom safe area when enabled.
+  // A relative footer owns the inset instead (see resolvedFooterStyle); an
+  // absolute footer floats over the content, so the content keeps its lift.
+  // A plugged scrollable keeps the lift too (contentInsetAdjustment
+  // 'automatic' | 'safe-area') — 'footer' | 'never' scroll edge-to-edge
+  // behind the indicator with user-applied content padding.
+  const liftsContent =
+    insetAdjustment === 'automatic' &&
+    (!scrollableRef || insetBehavior === 'automatic' || insetBehavior === 'safe-area');
+  const layoutStyle: React.CSSProperties = {
+    ...sizedLayoutStyle,
+    // The footer is pinned outside of the layout. A relative one takes up its space.
+    paddingBottom:
+      footer && !absoluteFooter
+        ? footerHeight
+        : liftsContent
           ? 'env(safe-area-inset-bottom, 0px)'
           : 0,
-    }),
-    [
-      effectiveCornerRadius,
-      effectiveDetached,
-      insetAdjustment,
-      footerOwnsInset,
-      absoluteFooter,
-      scrollableRef,
-      insetBehavior,
-    ]
-  );
+  };
 
   const defaultGrabberColor =
     colorScheme === undefined
@@ -1235,11 +1169,9 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         : undefined;
 
       const needsMargins = maxWidth != null || isWideFormSheet || detached;
-      if (!needsMargins && !dropShadow) return undefined;
+      if (!needsMargins) return undefined;
 
       const next: React.CSSProperties = {};
-      if (dropShadow) next.filter = dropShadow;
-      if (!needsMargins) return next;
 
       let marginInlineStart: number | string;
       let marginInlineEnd: number | string;
@@ -1264,7 +1196,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
 
     // The window's size is unknown until hydrated: both sizings go in CSS variables, which
     // `serverRenderingCss` applies in the window they're for.
-    const next: Record<string, unknown> = dropShadow ? { filter: dropShadow } : {};
+    const next: Record<string, unknown> = {};
     for (const [isWide, variables] of [
       [false, WRAPPER_VARIABLES],
       [true, WIDE_WRAPPER_VARIABLES],
@@ -1284,7 +1216,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     placement,
     placementOffset,
     detached,
-    dropShadow,
   ]);
 
   // Absolute-position the grabber so it overlays the content top-edge
@@ -1321,6 +1252,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         draggable={draggable}
         dimmed={dimmed}
         gap={gap}
+        shadowSize={elevation * 4}
         maxContentHeight={effectiveMaxContentHeight}
         peekHeight={peekHeight}
         initialAnimated={shouldAutoPresent ? initialDetentAnimated && !isServerRendered : true}
@@ -1345,32 +1277,25 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
               {accessibilityOptions?.paneTitle ?? 'Sheet'}
             </Drawer.Title>
             {grabber && draggable && <Drawer.Handle style={handleStyle} />}
-            <div ref={sizedLayoutRef} style={sizedLayoutStyle}>
-              <TrueSheetBackground background={background} backgroundStyle={backgroundStyle} />
-              {header && (
-                <View ref={headerElRef} style={resolvedHeaderStyle} onLayout={handleHeaderLayout}>
-                  {isValidElement(header) ? header : createElement(header)}
+            <Drawer.Body>
+              <div ref={sizedLayoutRef} style={layoutStyle}>
+                <TrueSheetBackground background={background} backgroundStyle={backgroundStyle} />
+                {header && (
+                  <View ref={headerElRef} style={resolvedHeaderStyle} onLayout={handleHeaderLayout}>
+                    {isValidElement(header) ? header : createElement(header)}
+                  </View>
+                )}
+                <View ref={contentRef} style={[contentStyle, style]} onLayout={handleContentLayout}>
+                  {children}
                 </View>
-              )}
-              <View ref={contentRef} style={[contentStyle, style]} onLayout={handleContentLayout}>
-                {children}
-              </View>
-              {footer && !absoluteFooter && (
-                <View
-                  ref={footerElRef}
-                  style={[relativeFooterStyle, resolvedFooterStyle]}
-                  onLayout={handleFooterLayout}
-                >
-                  {isValidElement(footer) ? footer : createElement(footer)}
-                </View>
-              )}
-            </div>
-            {footer && absoluteFooter && (
-              <div style={footerFloatStyle}>
+              </div>
+            </Drawer.Body>
+            {footer && (
+              <Drawer.Footer>
                 <View ref={footerElRef} style={resolvedFooterStyle} onLayout={handleFooterLayout}>
                   {isValidElement(footer) ? footer : createElement(footer)}
                 </View>
-              </div>
+              </Drawer.Footer>
             )}
           </Drawer.Content>
         </SheetPortal>
@@ -1514,11 +1439,6 @@ const overlayStyle: React.CSSProperties = {
   backgroundColor: 'rgba(0, 0, 0, 0.5)',
 };
 
-// Pinned to the sheet's bottom edge — takes up layout space below the content
-const relativeFooterStyle = {
-  marginTop: 'auto',
-} as const;
-
 // Floats over the content so it doesn't take up layout space
 const absoluteHeaderStyle = {
   position: 'absolute',
@@ -1527,13 +1447,6 @@ const absoluteHeaderStyle = {
   right: 0,
   zIndex: 1,
 } as const;
-
-const footerFloatStyle: React.CSSProperties = {
-  position: 'absolute',
-  left: 0,
-  right: 0,
-  bottom: 0,
-};
 
 const sizedLayoutStyle: React.CSSProperties = {
   position: 'absolute',
@@ -1544,7 +1457,6 @@ const sizedLayoutStyle: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   boxSizing: 'border-box',
-  paddingBottom: 'inherit',
   // Keep content z-indexes below the absolute footer, as on native
   isolation: 'isolate',
 };

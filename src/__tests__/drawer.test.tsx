@@ -1,7 +1,7 @@
 import { act, render, renderHook } from '@testing-library/react-native';
 import { PixelRatio } from 'react-native';
 import { Drawer, type DrawerState } from '../web/drawer';
-import { closestIndex, getDetentGeometry, rubberBand } from '../web/detents';
+import { closestIndex, getDetentGeometry, nextIndex } from '../web/detents';
 import { useIsHydrated } from '../web/hydration';
 import { useKeyboardViewport } from '../web/keyboard';
 import { useSheetScroll } from '../web/scroll';
@@ -16,7 +16,7 @@ jest.mock('@radix-ui/react-presence', () => ({
   Presence: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-const options = { gap: 0, contentHeight: 300, peekHeight: 96 };
+const options = { gap: 0, shadowSize: 0, contentHeight: 300, peekHeight: 96 };
 
 beforeEach(() => {
   Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1000 });
@@ -86,6 +86,13 @@ describe('web detent geometry', () => {
     expect(closestIndex(positions, 680, 2)).toBe(1);
   });
 
+  it('steps to the nearest stop in a direction, past coincident ones', () => {
+    expect(nextIndex([300, 600, 600, 1000], 1, 1)).toBe(3);
+    expect(nextIndex([300, 600, 600, 1000], 2, -1)).toBe(0);
+    expect(nextIndex([300, 600], 1, 1)).toBe(1);
+    expect(nextIndex([600, 300, 1000], 1, 1)).toBe(0);
+  });
+
   it('rounds toward the larger sheet without dropping an exact device pixel', () => {
     const scale = jest.spyOn(PixelRatio, 'get').mockReturnValue(3);
     try {
@@ -137,16 +144,13 @@ describe('web drawer', () => {
     (useIsHydrated as jest.Mock).mockReturnValue(false);
     const result = render(sheet(state));
     const wrapper = () => result.UNSAFE_root.findByProps({ 'data-truesheet-wrapper': '' }).props;
-    const reveal = (phase: string) =>
-      result.UNSAFE_root.findByProps({ 'data-truesheet-scroll': phase }).props.style[
-        '--truesheet-reveal'
-      ];
-    expect(reveal('server')).toContain('var(--sheet-viewport, 100vh)');
+    expect(wrapper().style['--sheet-origin']).toContain('var(--sheet-viewport, 100vh)');
     expect(wrapper()['data-animated']).toBe(false);
     (useIsHydrated as jest.Mock).mockReturnValue(true);
     result.rerender(sheet(state));
     expect(wrapper()['data-animated']).toBe(false);
-    expect(reveal('live')).toBe('300px');
+    expect(wrapper().style['--sheet-origin']).toBe('0px');
+    expect(wrapper().style['--sheet-height']).toBe('300px');
     result.rerender(sheet({ ...state, open: false }));
     result.rerender(sheet(state));
     expect(wrapper()['data-animated']).toBe(true);
@@ -155,15 +159,33 @@ describe('web drawer', () => {
   it('keeps the active index while the active detent is replaced', () => {
     const state = { ...drawerState(), activeSnapPoint: 0.6 };
     const result = render(sheet(state));
-    const reveal = () =>
-      result.UNSAFE_root.findByProps({ 'data-truesheet-scroll': 'live' }).props.style[
-        '--truesheet-reveal'
+    const height = () =>
+      result.UNSAFE_root.findByProps({ 'data-truesheet-wrapper': '' }).props.style[
+        '--sheet-height'
       ];
-    expect(reveal()).toBe('600px');
+    expect(height()).toBe('600px');
     result.rerender(sheet({ ...state, snapPoints: [0.3, 0.7, 1] }));
-    expect(reveal()).toBe('700px');
+    expect(height()).toBe('700px');
     result.rerender(sheet({ ...state, snapPoints: [0.3] }));
-    expect(reveal()).toBe('300px');
+    expect(height()).toBe('300px');
+  });
+
+  it('starts the scroll at the lowest detent when the sheet cannot be dismissed', () => {
+    const state = { ...drawerState(), gap: 20 };
+    const result = render(sheet(state));
+    const snaps = () =>
+      result.UNSAFE_root.findAll(
+        (node: { props: object }) => 'data-truesheet-snap' in node.props
+      ).map((node: { props: { style: { top: number } } }) => node.props.style.top);
+    const origin = () =>
+      result.UNSAFE_root.findByProps({ 'data-truesheet-wrapper': '' }).props.style[
+        '--sheet-origin'
+      ];
+    expect(origin()).toBe('0px');
+    expect(snaps()).toEqual([314, 608, 1000]);
+    result.rerender(sheet({ ...state, dismissible: false }));
+    expect(origin()).toBe('314px');
+    expect(snaps()).toEqual([0, 294, 686]);
   });
 
   it('adopts its styles once instead of rendering a <style>', () => {
@@ -206,6 +228,23 @@ describe('web drawer', () => {
     overlay().onClick();
     expect(state.onDismissAttempt).not.toHaveBeenCalled();
   });
+
+  it('treats a tap on the scroller around the sheet as a dim tap', () => {
+    const state = drawerState();
+    const result = render(sheet(state));
+    const tap = (target: unknown, currentTarget: unknown) =>
+      result.UNSAFE_root.findByProps({ 'data-truesheet-scroll': 'live' }).props.onClick({
+        target,
+        currentTarget,
+      });
+    tap('scroller', 'scroller');
+    expect(state.onDismiss).not.toHaveBeenCalled();
+    result.rerender(sheet({ ...state, activeSnapPoint: 1 }));
+    tap('content', 'scroller');
+    expect(state.onDismiss).not.toHaveBeenCalled();
+    tap('scroller', 'scroller');
+    expect(state.onDismiss).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('web scroll snapping', () => {
@@ -226,63 +265,74 @@ describe('web scroll snapping', () => {
 
   beforeEach(() => {
     jest.useFakeTimers();
-    global.getComputedStyle = (() => ({
-      userSelect: 'none',
-    })) as unknown as typeof getComputedStyle;
   });
   afterEach(() => {
     jest.useRealTimers();
     global.getComputedStyle = getComputedStyle;
   });
 
-  function setup(state = drawerState()) {
+  function setup(state = drawerState(), origin = 0) {
     type Events = Record<string, (event: object) => void>;
     const listen = (events: Events) => (name: string, handler: (event: object) => void) => {
       events[name] = handler;
     };
     const events: Events = {};
-    const node = { addEventListener: listen(events), getAnimations: () => [] };
-    const touched = { events: {} as Events, addEventListener: listen({}) };
-    touched.addEventListener = listen(touched.events);
-    Object.assign(window, {
-      addEventListener: node.addEventListener,
-      matchMedia: () => ({ matches: false }),
+    // The transform a slide has left, set by the test
+    const slide = { y: 0, running: false };
+    const animate = jest.fn((_: { translate: string[] }) => {
+      slide.running = true;
+      return { cancel: () => Object.assign(slide, { y: 0, running: false }) };
     });
+    const node = { addEventListener: listen(events), getAnimations: (): object[] => [] };
+    const touched = {
+      events: {} as Events,
+      addEventListener: (name: string, handler: (event: object) => void) =>
+        listen(touched.events)(name, handler),
+    };
+    Object.assign(window, { addEventListener: node.addEventListener });
     const attributes = new Map<string, string>();
+    const body = { style: { height: '' } };
+    const footer = { animate: jest.fn((_: { translate: string[] }) => ({ cancel: jest.fn() })) };
     const drawer = {
-      ...node,
-      parentElement: node,
       contains: () => true,
-      querySelector: jest.fn(),
-      getBoundingClientRect: jest.fn(() => ({ top: 1000 - scroller.scrollTop })),
+      animate,
+      getAnimations: () => (slide.running ? [{ playState: 'running' }] : []),
+      querySelector: (selector: string) =>
+        ({ '[data-truesheet-body]': body, '[data-truesheet-footer]': footer })[selector],
+      getBoundingClientRect: jest.fn(() => ({ top: 1000 - origin - scroller.scrollTop + slide.y })),
     };
     const scroller = {
       ...node,
       clientHeight: 1000,
       contains: jest.fn((_: unknown) => true),
-      toggleAttribute: jest.fn(),
+      toggleAttribute: (key: string, on: boolean) =>
+        on ? attributes.set(key, '') : attributes.delete(key),
       setAttribute: (key: string, value: string) => attributes.set(key, value),
-      removeAttribute: jest.fn((key: string) => attributes.delete(key)),
+      removeAttribute: (key: string) => attributes.delete(key),
       getAttribute: (key: string) => attributes.get(key),
+      getBoundingClientRect: () => ({ top: 0 }),
       scrollTop: 0,
       parentElement: node,
       querySelector: () => drawer,
-      style: { setProperty: jest.fn(), scrollSnapType: '' },
+      style: { clipPath: '' },
       setPointerCapture: jest.fn(),
-      scrollTo: jest.fn(({ top }: ScrollToOptions) => {
-        scroller.scrollTop = top!;
-      }),
     };
+    global.getComputedStyle = ((element: unknown) => ({
+      userSelect: 'none',
+      overflowY: (element as { overflowY?: string }).overflowY ?? 'visible',
+      translate: slide.y ? `0px ${slide.y}px` : 'none',
+    })) as unknown as typeof getComputedStyle;
     const overlay = { style: { opacity: '' } };
     state.overlay.current = overlay as HTMLDivElement;
     const result = renderHook(
       (props: DrawerState) =>
-        useSheetScroll(
-          scroller as unknown as HTMLDivElement,
-          props,
-          [props.contentHeight, 600, 1000].slice(0, props.snapPoints.length),
-          window.innerHeight
-        ),
+        useSheetScroll(scroller as unknown as HTMLDivElement, props, {
+          points: [props.contentHeight, 600, 1000]
+            .slice(0, props.snapPoints.length)
+            .map((height) => height + props.gap - origin),
+          origin,
+          dismissDistance: props.dismissThreshold === 'short' ? 56 : props.contentHeight / 2,
+        }),
       { initialProps: state }
     );
     const fire = (type: string, timeStamp = 0, event = {}) =>
@@ -291,370 +341,333 @@ describe('web scroll snapping', () => {
           type,
           timeStamp,
           target: touched,
-          touches: type === 'touchend' ? [] : [{ clientY: 700 }],
+          preventDefault: jest.fn(),
+          touches: type === 'touchend' ? [] : [{ clientX: 0, clientY: 700, target: touched }],
           ...event,
         })
       );
-    return { scroller, drawer, touched, state, overlay, fire, ...result };
+    // Touch ends reach the touched element, not the scroller
+    const lift = (timeStamp: number, clientY = 700, event = {}) =>
+      act(() =>
+        touched.events.touchend!({
+          type: 'touchend',
+          timeStamp,
+          touches: [],
+          changedTouches: [{ clientX: 0, clientY }],
+          ...event,
+        })
+      );
+    const scrollTo = (offset: number, timeStamp = 0) => {
+      scroller.scrollTop = offset;
+      fire('scroll', timeStamp);
+    };
+    const wheel = (deltaY: number, event = {}) => {
+      const preventDefault = jest.fn();
+      fire('wheel', 0, { deltaX: 0, deltaMode: 0, deltaY, preventDefault, ...event });
+      return preventDefault;
+    };
+    const idle = () => act(() => jest.advanceTimersByTime(120));
+    const helpers = { fire, lift, scrollTo, wheel, idle };
+    return {
+      scroller,
+      drawer,
+      body,
+      footer,
+      slide,
+      touched,
+      state,
+      overlay,
+      ...helpers,
+      ...result,
+    };
   }
 
-  it('animates intrinsic auto changes but follows the keyboard and user input directly', () => {
-    const { scroller, state, rerender, fire } = setup({
+  const slideOf = (element: { animate: jest.Mock }) => element.animate.mock.lastCall?.[0].translate;
+
+  it('slides intrinsic auto changes but follows the keyboard and user input directly', () => {
+    const { scroller, drawer, state, rerender, fire, scrollTo } = setup({
       ...drawerState(),
       snapPoints: ['auto', 0.6, 1],
       activeSnapPoint: 'auto',
     });
-    expect(scroller.toggleAttribute).not.toHaveBeenCalled();
+    expect(drawer.animate).not.toHaveBeenCalled();
     rerender({ ...state, contentHeight: 390 });
-    expect(scroller.toggleAttribute).toHaveBeenLastCalledWith('data-truesheet-resizing', true);
     expect(scroller.scrollTop).toBe(390);
+    expect(slideOf(drawer)).toEqual(['0 90px', '0 0']);
+
+    drawer.animate.mockClear();
+    const keyboardViewport = { height: 300, top: 0, layoutHeight: 1000 };
+    rerender({ ...state, contentHeight: 250, keyboardViewport });
+    expect(scroller.scrollTop).toBe(250);
     fire('touchstart');
-    expect(scroller.removeAttribute).not.toHaveBeenCalledWith('data-truesheet-resizing');
-    scroller.scrollTop = 370;
-    fire('scroll');
-    expect(scroller.removeAttribute).toHaveBeenCalledWith('data-truesheet-resizing');
-    rerender({ ...state, keyboardViewport: { height: 300, top: 0, layoutHeight: 1000 } });
-    expect(scroller.toggleAttribute).toHaveBeenLastCalledWith('data-truesheet-resizing', false);
+    scrollTo(230);
+    rerender({ ...state, contentHeight: 350, keyboardViewport });
+    expect(scroller.scrollTop).toBe(230);
+    expect(drawer.animate).not.toHaveBeenCalled();
   });
 
-  it('observes native scrolling and reports the settled detent once', () => {
-    const { scroller, fire, state, overlay } = setup();
+  it('follows native scrolling and reports the settled detent once', () => {
+    const { scroller, state, overlay, body, fire, lift, scrollTo, idle } = setup();
     expect(scroller.scrollTop).toBe(300);
     fire('touchstart');
-    scroller.scrollTop = 450;
-    fire('scroll');
+    scrollTo(450);
     expect(state.onDrag).toHaveBeenCalledTimes(1);
     expect(state.onPositionChange).toHaveBeenLastCalledWith(550);
     expect(overlay.style.opacity).toBe('0.5');
-    expect(scroller.style.setProperty).toHaveBeenCalledWith('--truesheet-reveal', '450px');
-    fire('touchend', 300);
+    expect(body.style.height).toBe('450px');
+    lift(300);
     expect(state.onRelease).toHaveBeenCalledTimes(1);
-    scroller.scrollTop = 600;
-    fire('scroll');
+    scrollTo(600);
     fire('scrollend');
-    act(() => jest.advanceTimersByTime(200));
+    idle();
     expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
     expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
   });
 
-  it('resists past the largest detent and below the lowest detent of a locked sheet', () => {
-    const { scroller, state, fire, rerender } = setup();
-    const reveal = (offset: number) => {
-      scroller.scrollTop = offset;
-      fire('scroll');
-      return parseFloat(scroller.style.setProperty.mock.lastCall[1]);
-    };
-    expect(rubberBand(100, 1000)).toBeCloseTo(38.46);
-    expect(reveal(1100)).toBeCloseTo(1038.46);
-    expect(reveal(1400)).toBeCloseTo(1137.93);
-    expect(reveal(200)).toBe(200);
-    expect(reveal(-30)).toBe(0);
-    rerender({ ...state, dismissible: false });
-    expect(reveal(200)).toBeCloseTo(261.54);
-    expect(reveal(0)).toBeCloseTo(300 - rubberBand(300, 1000));
-    fire('wheel', 0, { deltaY: -30 });
-    expect(reveal(200)).toBeCloseTo(292);
-    act(() => jest.advanceTimersByTime(120));
-    rerender({ ...state, index: 2 });
-    fire('wheel', 200, { deltaY: 30 });
-    expect(reveal(1400)).toBeCloseTo(1032);
+  it('settles after a pause without scrollend, but not while a finger is down', () => {
+    const { state, fire, lift, scrollTo, idle } = setup();
+    fire('touchstart');
+    scrollTo(600);
+    idle();
+    expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
+    lift(1000);
+    idle();
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
   });
 
-  it('limits momentum without blocking deliberate drags across multiple detents', () => {
-    const { scroller, fire } = setup();
+  it('keeps the body within the detents, above the gap', () => {
+    const { body, fire, scrollTo } = setup({ ...drawerState(), gap: 20 });
     fire('touchstart');
-    fire('touchmove', 20, { touches: [{ clientY: 660 }] });
-    scroller.scrollTop = 340;
-    fire('scroll');
-    fire('touchend', 30);
-    expect(scroller.getAttribute('data-truesheet-hold')).toBe('active');
-    scroller.scrollTop = 300;
-    fire('scrollend');
-    expect(scroller.getAttribute('data-truesheet-hold')).toBeUndefined();
+    scrollTo(200);
+    expect(body.style.height).toBe('300px');
+    scrollTo(1080);
+    expect(body.style.height).toBe('1000px');
+  });
 
-    fire('touchstart', 500);
-    fire('touchmove', 550, { touches: [{ clientY: 620 }] });
-    expect(scroller.getAttribute('data-truesheet-hold')).toBe('near');
-    fire('touchmove', 800, { touches: [{ clientY: 100 }] });
-    expect(scroller.getAttribute('data-truesheet-hold')).toBeUndefined();
+  it('floats a detached sheet at its lowest detent and clips it above', () => {
+    const { scroller, fire, scrollTo } = setup({ ...drawerState(), gap: 20 });
+    fire('touchstart');
+    scrollTo(250);
+    expect(scroller.getAttribute('data-truesheet-raised')).toBeUndefined();
+    expect(scroller.style.clipPath).toContain('inset(0px 0px 0px');
+    scrollTo(400);
+    expect(scroller.getAttribute('data-truesheet-raised')).toBe('');
+    expect(scroller.style.clipPath).toContain('inset(0px var(--sheet-shadow) var(--sheet-gap)');
+  });
+
+  it('clips the hit area to the sheet only at rest', () => {
+    const { scroller, fire, lift, idle } = setup();
+    act(() => jest.advanceTimersByTime(32));
+    const atRest = 'inset(calc(700px - var(--sheet-shadow)) 0px 0px';
+    expect(scroller.style.clipPath).toContain(atRest);
+    expect(scroller.getAttribute('data-truesheet-moving')).toBeUndefined();
+    fire('touchstart');
+    expect(scroller.style.clipPath).toContain('inset(0px 0px 0px');
+    expect(scroller.getAttribute('data-truesheet-moving')).toBe('');
+    lift(50);
+    idle();
+    expect(scroller.style.clipPath).toContain(atRest);
+  });
+
+  it('holds the active snap point until a drag is deliberate', () => {
+    const { scroller, state, fire, lift, scrollTo, idle, rerender } = setup();
+    const snapping = () => scroller.getAttribute('data-truesheet-snapping');
+    fire('touchstart');
+    scrollTo(340);
+    expect(snapping()).toBe('hold');
+    lift(30);
+    scrollTo(300);
+    idle();
+    expect(snapping()).toBeUndefined();
+    fire('touchstart');
+    scrollTo(356);
+    expect(snapping()).toBeUndefined();
+    lift(1000);
+    scrollTo(300);
+    idle();
+
+    rerender({ ...state, dismissThreshold: 'short' });
+    fire('touchstart');
+    scrollTo(276);
+    expect(snapping()).toBeUndefined();
   });
 
   it('preserves momentum when the browser toolbar hides during a snap', () => {
-    const { scroller, state, fire, rerender } = setup();
-    const height = window.innerHeight;
+    const { scroller, state, fire, lift, scrollTo, rerender } = setup();
     fire('touchstart');
-    scroller.scrollTop = 420;
-    fire('scroll');
-    fire('touchend', 125);
-    try {
-      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height + 56 });
-      rerender({ ...state, contentHeight: 317 });
-      expect(scroller.scrollTop).toBe(420);
-      scroller.scrollTop = 600;
-      fire('scrollend');
-      expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
-    } finally {
-      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
-    }
+    scrollTo(420);
+    lift(125);
+    rerender({ ...state, contentHeight: 317 });
+    expect(scroller.scrollTop).toBe(420);
+    scrollTo(600);
+    fire('scrollend');
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
   });
 
-  it('does not emit a drag or select intermediate stops during resize', () => {
-    const { scroller, state, rerender, fire } = setup();
+  it('slides a resize without a drag or intermediate stops', () => {
+    const { scroller, drawer, footer, slide, state, body, rerender, fire } = setup();
     rerender({ ...state, index: 2 });
-    expect(scroller.scrollTo).toHaveBeenLastCalledWith({ top: 1000, behavior: 'smooth' });
-    scroller.scrollTop = 600;
+    expect(scroller.scrollTop).toBe(1000);
+    expect(slideOf(drawer)).toEqual(['0 700px', '0 0']);
+    // The footer cancels it out to stay at the bottom edge
+    expect(slideOf(footer)).toEqual(['0 -700px', '0 0']);
+    slide.y = 400;
+    act(() => jest.advanceTimersByTime(16));
+    expect(body.style.height).toBe('600px');
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(400);
     fire('scroll');
     fire('scrollend');
+    expect(drawer.animate).toHaveBeenCalledTimes(1);
     expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
     expect(state.onDrag).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { distance: 80, index: 0, top: 300 },
-    { distance: 200, index: 1, top: 600 },
-  ])(
-    'animates a mouse release to detent $index before restoring snap',
-    ({ distance, index, top }) => {
-      const { scroller, state, fire, rerender } = setup();
-      fire('pointerdown', 0, { ...mouseDown, clientY: 700 });
-      fire('pointermove', 500, { ...mouseMove, clientY: 700 - distance });
-      fire('scroll');
-      fire('pointerup', 600, { clientY: 700 - distance });
-      expect(scroller.style.scrollSnapType).toBe('none');
-      expect(state.onRelease).toHaveBeenCalledTimes(1);
-      if (index) {
-        expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
-        rerender({ ...state, index });
-      }
-      expect(scroller.scrollTo).toHaveBeenLastCalledWith({ top, behavior: 'smooth' });
-      expect(scroller.style.scrollSnapType).toBe('none');
-      fire('scrollend');
-      expect(scroller.style.scrollSnapType).toBe('');
-    }
-  );
+  it('continues an interrupted slide from where it is', () => {
+    const { drawer, slide, state, rerender } = setup();
+    rerender({ ...state, index: 2 });
+    slide.y = 400;
+    act(() => jest.advanceTimersByTime(16));
+    rerender({ ...state, index: 0 });
+    expect(slideOf(drawer)).toEqual(['0 -300px', '0 0']);
+  });
 
-  it.each([15, 80])('requires travel as well as speed for a %i px mouse flick', (distance) => {
+  it.each([
+    { distance: 80, index: 0, from: -80 },
+    { distance: 200, index: 1, from: 100 },
+  ])('slides a mouse release to detent $index before restoring snap', (item) => {
+    const { distance, index, from } = item;
+    const { scroller, drawer, state, fire, rerender } = setup();
+    fire('pointerdown', 0, { ...mouseDown, clientY: 700 });
+    fire('pointermove', 500, { ...mouseMove, clientY: 700 - distance });
+    fire('scroll', 510);
+    expect(scroller.getAttribute('data-truesheet-snapping')).toBe('off');
+    fire('pointerup', 900, { clientY: 700 - distance });
+    expect(state.onRelease).toHaveBeenCalledTimes(1);
+    if (index) {
+      expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
+      expect(scroller.getAttribute('data-truesheet-snapping')).toBe('off');
+      rerender({ ...state, index });
+    }
+    expect(slideOf(drawer)).toEqual([`0 ${from}px`, '0 0']);
+    expect(scroller.getAttribute('data-truesheet-snapping')).toBeUndefined();
+  });
+
+  it.each([
+    { time: 40, flick: true },
+    { time: 300, flick: false },
+  ])('flicks an 80 px mouse drag over $time ms: $flick', ({ time, flick }) => {
     const { fire, state } = setup();
     fire('pointerdown', 0, { ...mouseDown, clientY: 700 });
-    fire('pointermove', 10, { ...mouseMove, clientY: 700 - distance });
-    fire('scroll');
-    fire('pointerup', 20, { clientY: 700 - distance });
-    expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(distance === 80 ? 1 : 0);
+    fire('pointermove', 0, { ...mouseMove, clientY: 695 });
+    for (let i = 1; i <= 4; i++) {
+      fire('pointermove', (i * time) / 4, { ...mouseMove, clientY: 700 - i * 20 });
+      fire('scroll', (i * time) / 4);
+    }
+    fire('pointerup', time + 5, { clientY: 620 });
+    expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(Number(flick));
   });
 
   it('does not flick in the original direction after a mouse drag reverses', () => {
-    const { scroller, state, fire } = setup();
+    const { drawer, state, fire } = setup();
     fire('pointerdown', 0, { ...mouseDown, clientY: 700 });
-    fire('pointermove', 300, { ...mouseMove, clientY: 560 });
-    fire('scroll', 300);
-    fire('pointermove', 350, { ...mouseMove, clientY: 635 });
-    fire('scroll', 350);
-    fire('pointerup', 360, { clientY: 635 });
+    fire('pointermove', 100, { ...mouseMove, clientY: 560 });
+    fire('scroll', 100);
+    fire('pointermove', 150, { ...mouseMove, clientY: 635 });
+    fire('scroll', 150);
+    fire('pointerup', 160, { clientY: 635 });
     expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
-    expect(scroller.scrollTo).toHaveBeenLastCalledWith({ top: 300, behavior: 'smooth' });
+    expect(state.onDismiss).not.toHaveBeenCalled();
+    expect(slideOf(drawer)).toEqual(['0 -65px', '0 0']);
   });
 
   it.each([
-    { index: 0, offset: 1000 },
-    { index: 2, offset: 0 },
-  ])('stops wheel momentum at the next detent from index $index', ({ index, offset }) => {
-    const { scroller, state, fire } = setup({ ...drawerState(), index });
-    const deltaY = offset - scroller.scrollTop;
-    for (let i = 0; i < 3; i++) {
-      fire('wheel', i * 65, { deltaY });
-      scroller.scrollTop = offset;
-      fire('scroll');
-      fire('scrollend', i * 65 + 10);
+    { index: 0, deltaY: 100, point: 0.6 },
+    { index: 2, deltaY: -100, point: 0.6 },
+    // Displays with a scale of 2
+    { index: 0, deltaY: 50, point: 0.6 },
+    // A line delta
+    { index: 0, deltaY: 3, deltaMode: 1, point: 0.6 },
+  ])('moves one detent per wheel gesture from index $index by $deltaY', (item) => {
+    const { index, point, ...event } = item;
+    const { state, rerender, wheel, idle } = setup({ ...drawerState(), index });
+    for (let i = 0; i < 5; i++) {
+      expect(wheel(event.deltaY, event)).toHaveBeenCalled();
+      if (!i) rerender({ ...state, index: 1 });
       act(() => jest.advanceTimersByTime(65));
-      expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
-      expect(scroller.style.setProperty).toHaveBeenLastCalledWith('--truesheet-reveal', '600px');
     }
-    act(() => jest.advanceTimersByTime(120));
-    expect(scroller.scrollTop).toBe(600);
     expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
-    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
-    expect(state.onDismiss).not.toHaveBeenCalled();
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(point);
+    idle();
+    wheel(event.deltaY, event);
+    expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(2);
   });
 
-  it('lets a single detent rebound on an upward flick and dismiss on a downward pull', () => {
-    const { scroller, state, fire } = setup({
-      ...drawerState(),
-      snapPoints: ['auto'],
-      activeSnapPoint: 'auto',
-      dismissThreshold: 'short',
-    });
-    fire('wheel', 0, { deltaY: 400 });
-    expect(scroller.style.scrollSnapType).toBe('y mandatory');
-    scroller.scrollTop = 700;
-    fire('scroll', 10);
-    expect(scroller.style.setProperty).toHaveBeenLastCalledWith('--truesheet-reveal', '332px');
+  it('follows a light wheel pull and slides back when it stops', () => {
+    const { scroller, drawer, state, wheel, idle } = setup();
+    wheel(15);
+    wheel(15);
+    expect(scroller.scrollTop).toBe(330);
+    expect(scroller.getAttribute('data-truesheet-snapping')).toBe('off');
+    expect(drawer.animate).not.toHaveBeenCalled();
+    idle();
+    expect(scroller.scrollTop).toBe(300);
+    expect(slideOf(drawer)).toEqual(['0 -30px', '0 0']);
+    expect(scroller.getAttribute('data-truesheet-snapping')).toBeUndefined();
+    expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
+  });
 
-    fire('wheel', 50, { deltaY: -480 });
-    expect(scroller.style.scrollSnapType).toBe('none');
-    scroller.scrollTop = 220;
-    fire('scroll', 60);
-    fire('scrollend', 70);
+  it.each([
+    { threshold: 'half', distance: 150 },
+    { threshold: 'short', distance: 56 },
+  ] as const)('dismisses a wheel pull past the $threshold threshold once', (item) => {
+    const { state, wheel, idle } = setup({ ...drawerState(), dismissThreshold: item.threshold });
+    wheel(-item.distance);
+    expect(state.onDismiss).not.toHaveBeenCalled();
+    wheel(-1);
+    wheel(-50);
+    idle();
     expect(state.onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('unlocks the list at full height and clamps the rest of the wheel flick', () => {
-    const { scroller, drawer, state, fire, rerender } = setup({ ...drawerState(), index: 1 });
-    drawer.querySelector.mockReturnValue({});
-    fire('wheel', 0, { deltaY: 450 });
-    scroller.scrollTop = 1050;
-    fire('scroll', 10);
+  it('leaves a wheel gesture to the list it starts in, even at its edge', () => {
+    const { scroller, state, wheel, idle } = setup({ ...drawerState(), index: 2 });
+    const list = { overflowY: 'auto', scrollTop: 40, scrollHeight: 900, clientHeight: 400 };
+    const target = { ...list, parentElement: null };
+    expect(wheel(-40, { target })).not.toHaveBeenCalled();
+    target.scrollTop = 0;
+    expect(wheel(-200, { target })).toHaveBeenCalled();
     expect(scroller.scrollTop).toBe(1000);
-    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(1);
-
-    fire('scrollend', 10);
-    rerender({ ...state, index: 2 });
-    fire('wheel', 20, { deltaY: 400 });
-    scroller.scrollTop = 1400;
-    fire('scroll', 30);
-    expect(scroller.style.setProperty).toHaveBeenLastCalledWith('--truesheet-reveal', '1000px');
-    fire('scrollend', 40);
-    act(() => jest.advanceTimersByTime(150));
-    expect(scroller.scrollTop).toBe(1000);
-    expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
-
-    fire('wheel', 200, { deltaY: 100 });
-    scroller.scrollTop = 1100;
-    fire('scroll', 210);
-    expect(scroller.style.setProperty).toHaveBeenLastCalledWith('--truesheet-reveal', '1008px');
-  });
-
-  it('settles a long wheel flick without another delay after momentum ends', () => {
-    const { scroller, state, fire, rerender } = setup();
-    fire('wheel', 10, { deltaY: 80 });
-    scroller.scrollTop = 380;
-    fire('scroll', 20);
-    act(() => jest.advanceTimersByTime(110));
-    fire('scrollend', 120);
-    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
-    rerender({ ...state, index: 1 });
-    expect(scroller.scrollTop).toBe(380);
-    act(() => jest.advanceTimersByTime(80));
-    expect(scroller.scrollTop).toBeGreaterThan(490);
-    expect(scroller.scrollTop).toBeLessThan(600);
-    act(() => jest.advanceTimersByTime(110));
-    expect(scroller.scrollTop).toBe(600);
-  });
-
-  it('lets a new gesture interrupt a wheel settle', () => {
-    const { scroller, state, fire, rerender } = setup();
-    fire('wheel', 0, { deltaY: 80 });
-    scroller.scrollTop = 380;
-    fire('scroll', 10);
-    act(() => jest.advanceTimersByTime(20));
-    fire('scrollend', 20);
     expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
-    act(() => jest.advanceTimersByTime(70));
-    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
-    rerender({ ...state, index: 1 });
-    act(() => jest.advanceTimersByTime(64));
-    fire('touchstart', 150);
-    scroller.scrollTop = 460;
-    fire('scroll', 160);
-    act(() => jest.advanceTimersByTime(200));
-    expect(scroller.scrollTop).toBe(460);
-  });
-
-  it.each([
-    { direction: 'down', tick: -30, snapPoint: 0.3 },
-    { direction: 'up', tick: 30, snapPoint: 1 },
-  ])(
-    'moves a slow trackpad pull $direction one detent once the fingers lift',
-    ({ tick, snapPoint }) => {
-      const { scroller, state, fire } = setup({ ...drawerState(), index: 1 });
-      Object.assign(scroller, { onscrollend: null });
-      const scrolls = scroller.scrollTo.mock.calls.length;
-      for (let i = 0; i < 3; i++) {
-        fire('wheel', i * 40, { deltaY: tick });
-        expect(scroller.style.scrollSnapType).toBe('none');
-        scroller.scrollTop += tick;
-        fire('scroll');
-      }
-      // Fingers resting on the trackpad send no events
-      act(() => jest.advanceTimersByTime(500));
-      expect(scroller.scrollTo).toHaveBeenCalledTimes(scrolls);
-      expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
-
-      fire('scrollend');
-      expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
-      expect(state.setActiveSnapPoint).toHaveBeenCalledWith(snapPoint);
-    }
-  );
-
-  it('finishes a wheel flick past the next detent without scrollend', () => {
-    const { scroller, state, fire } = setup({ ...drawerState(), index: 2 });
-    Object.assign(scroller, { onscrollend: null });
-    fire('wheel', 0, { deltaY: -700 });
-    scroller.scrollTop = 300;
-    fire('scroll');
-    expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
-    act(() => jest.advanceTimersByTime(120));
-    expect(scroller.scrollTop).toBe(600);
-    expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
+    idle();
+    wheel(-200, { target });
     expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
   });
 
-  it('rebounds natively only above the largest detent', () => {
-    const { scroller, fire } = setup({ ...drawerState(), index: 2 });
-    fire('wheel', 0, { deltaY: 30 });
-    expect(scroller.style.scrollSnapType).toBe('y mandatory');
-    fire('wheel', 20, { deltaY: -90 });
-    expect(scroller.style.scrollSnapType).toBe('none');
-    scroller.scrollTop = 940;
-    fire('scroll');
-    fire('wheel', 40, { deltaY: 10 });
-    expect(scroller.style.scrollSnapType).toBe('none');
-  });
-
-  it('settles a wheel that interrupts a mouse release', () => {
-    const { scroller, state, fire } = setup({ ...drawerState(), index: 1 });
-    fire('pointerdown', 0, { ...mouseDown, clientY: 700 });
-    fire('pointermove', 500, { ...mouseMove, clientY: 650 });
-    fire('scroll');
-    fire('pointerup', 600, { clientY: 650 });
-    fire('wheel', 650, { deltaY: 30 });
-    scroller.scrollTop = 680;
-    fire('scroll');
-    fire('scrollend');
-    act(() => jest.advanceTimersByTime(120));
-    expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
-    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(1);
+  it('ignores horizontal and zoom wheels', () => {
+    const { scroller, wheel } = setup();
+    expect(wheel(20, { deltaX: 60 })).not.toHaveBeenCalled();
+    expect(wheel(20, { ctrlKey: true })).not.toHaveBeenCalled();
+    expect(scroller.scrollTop).toBe(300);
   });
 
   it.each([
-    { threshold: 'half', distance: 80, dismiss: false },
-    { threshold: 'half', distance: 151, dismiss: true },
-    { threshold: 'short', distance: 80, dismiss: true },
+    { threshold: 'half', distance: 80, time: 1000, dismiss: false },
+    { threshold: 'half', distance: 151, time: 1000, dismiss: true },
+    { threshold: 'half', distance: 20, time: 30, dismiss: false },
+    { threshold: 'half', distance: 80, time: 60, dismiss: true },
+    { threshold: 'short', distance: 60, time: 1000, dismiss: true },
+    { threshold: 'short', distance: 10, time: 200, dismiss: false },
+    { threshold: 'short', distance: 35, time: 60, dismiss: true },
   ] as const)(
-    'checks $threshold dismissal after a slow $distance px drag',
-    ({ threshold, distance, dismiss }) => {
-      const { scroller, state, fire, rerender } = setup();
-      rerender({ ...state, dismissThreshold: threshold });
+    'checks $threshold dismissal after a $distance px drag over $time ms',
+    ({ threshold, distance, time, dismiss }) => {
+      const { state, fire, lift, scrollTo } = setup({
+        ...drawerState(),
+        dismissThreshold: threshold,
+      });
       fire('touchstart');
-      scroller.scrollTop -= distance;
-      fire('scroll');
-      fire('touchend', 1000);
-      expect(state.onDismiss).toHaveBeenCalledTimes(Number(dismiss));
-    }
-  );
-
-  it.each([
-    { threshold: 'half', distance: 20, dismiss: false },
-    { threshold: 'half', distance: 80, dismiss: true },
-    { threshold: 'short', distance: 10, dismiss: false },
-    { threshold: 'short', distance: 35, dismiss: true },
-  ] as const)(
-    'checks $threshold dismissal after a fast $distance px flick',
-    ({ threshold, distance, dismiss }) => {
-      const { scroller, state, fire } = setup({ ...drawerState(), dismissThreshold: threshold });
-      fire('touchstart');
-      scroller.scrollTop -= distance;
-      fire('scroll');
-      fire('touchend', 30);
+      for (let i = 1; i <= 4; i++) scrollTo(300 - (distance * i) / 4, (time * i) / 4);
+      lift(time + 5);
       expect(state.onDismiss).toHaveBeenCalledTimes(Number(dismiss));
     }
   );
@@ -662,107 +675,21 @@ describe('web scroll snapping', () => {
   it.each(['touch', 'mouse'])(
     'does not flick away a %s drag that stops before release',
     (input) => {
-      const { scroller, state, fire } = setup({ ...drawerState(), dismissThreshold: 'short' });
+      const { state, fire, lift, scrollTo } = setup();
       if (input === 'touch') fire('touchstart');
       else fire('pointerdown', 0, { ...mouseDown, clientY: 700 });
       for (let i = 1; i <= 5; i++) {
-        if (input === 'mouse') fire('pointermove', i * 20, { ...mouseMove, clientY: 700 + i * 7 });
-        else scroller.scrollTop -= 7;
-        fire('scroll', i * 20);
+        if (input === 'mouse') {
+          fire('pointermove', i * 10, { ...mouseMove, clientY: 700 + i * 20 });
+          fire('scroll', i * 10);
+        } else scrollTo(300 - i * 20, i * 10);
       }
-      if (input === 'touch') fire('touchend', 250);
-      else fire('pointerup', 250, { clientY: 735 });
+      if (input === 'touch') lift(250);
+      else fire('pointerup', 250, { clientY: 800 });
+      expect(state.onRelease).toHaveBeenCalledTimes(1);
       expect(state.onDismiss).not.toHaveBeenCalled();
     }
   );
-
-  it('keeps the sheet when momentum carries it below the dismissal threshold after release', () => {
-    const { scroller, state, fire } = setup();
-    fire('touchstart');
-    scroller.scrollTop -= 80;
-    fire('scroll');
-    fire('touchend', 1000);
-    scroller.scrollTop = 0;
-    fire('scroll');
-    fire('scrollend');
-    expect(state.onDismiss).not.toHaveBeenCalled();
-    expect(scroller.scrollTo).toHaveBeenLastCalledWith({ top: 300, behavior: 'smooth' });
-  });
-
-  it.each([
-    { threshold: 'half', distance: 151 },
-    { threshold: 'short', distance: 80 },
-  ] as const)(
-    'dismisses a $threshold wheel pull directly on release',
-    ({ threshold, distance }) => {
-      const { scroller, state, fire } = setup({ ...drawerState(), dismissThreshold: threshold });
-      const scrolls = scroller.scrollTo.mock.calls.length;
-      fire('wheel', 0, { deltaY: -distance });
-      scroller.scrollTop -= distance;
-      fire('scroll');
-      expect(state.onDismiss).not.toHaveBeenCalled();
-      fire('scrollend');
-      expect(state.onDismiss).toHaveBeenCalledTimes(1);
-      expect(scroller.scrollTo).toHaveBeenCalledTimes(scrolls);
-      act(() => jest.advanceTimersByTime(500));
-      expect(state.onDismiss).toHaveBeenCalledTimes(1);
-      expect(scroller.scrollTo).toHaveBeenCalledTimes(scrolls);
-    }
-  );
-
-  it('waits for scrollend on a paused short pull and allows reversal', () => {
-    const { scroller, state, fire } = setup({ ...drawerState(), dismissThreshold: 'short' });
-    Object.assign(scroller, { onscrollend: null });
-    fire('wheel', 0, { deltaY: -80 });
-    scroller.scrollTop = 220;
-    fire('scroll');
-    act(() => jest.advanceTimersByTime(500));
-    expect(state.onDismiss).not.toHaveBeenCalled();
-    fire('wheel', 500, { deltaY: 60 });
-    scroller.scrollTop = 280;
-    fire('scroll');
-    fire('scrollend');
-    act(() => jest.advanceTimersByTime(120));
-    expect(state.onDismiss).not.toHaveBeenCalled();
-    expect(scroller.scrollTo).toHaveBeenLastCalledWith({ top: 300, behavior: 'smooth' });
-  });
-
-  it('uses a timer for wheel dismissal without scrollend support', () => {
-    const { scroller, state, fire } = setup({ ...drawerState(), dismissThreshold: 'short' });
-    fire('wheel', 0, { deltaY: -80 });
-    scroller.scrollTop = 220;
-    fire('scroll');
-    act(() => jest.advanceTimersByTime(120));
-    expect(state.onDismiss).toHaveBeenCalledTimes(1);
-  });
-
-  it('uses a timer for wheel dismissal when the previous scroll never reported its end', () => {
-    const { scroller, state, fire } = setup({ ...drawerState(), dismissThreshold: 'short' });
-    Object.assign(scroller, { onscrollend: null });
-    fire('scroll');
-    act(() => jest.advanceTimersByTime(120));
-    fire('wheel', 500, { deltaY: -80 });
-    scroller.scrollTop = 220;
-    fire('scroll');
-    act(() => jest.advanceTimersByTime(120));
-    expect(state.onDismiss).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps a light wheel pull and reports a blocked pull only once', () => {
-    const { scroller, state, fire, rerender } = setup();
-    for (const dismissible of [true, false]) {
-      rerender({ ...state, dismissible, dismissThreshold: 'short' });
-      fire('wheel', 0, { deltaY: -30 });
-      scroller.scrollTop = 270;
-      fire('scroll');
-      fire('scrollend');
-      act(() => jest.advanceTimersByTime(120));
-      expect(state.onDismiss).not.toHaveBeenCalled();
-      expect(scroller.scrollTo).toHaveBeenLastCalledWith({ top: 300, behavior: 'smooth' });
-      fire('scrollend');
-      expect(state.onDismissAttempt).toHaveBeenCalledTimes(dismissible ? 0 : 1);
-    }
-  });
 
   it('holds a mouse drag at the viewport edges until the pointer comes back', () => {
     const { scroller, fire } = setup({ ...drawerState(), index: 1 });
@@ -781,8 +708,17 @@ describe('web scroll snapping', () => {
       fire('pointermove', 100, { ...mouseMove, clientY });
       expect(scroller.scrollTop).toBe(offset);
     }
-    fire('pointerup', 500, { clientY: 1100 });
-    expect(scroller.getAttribute('data-truesheet-selecting')).toBeUndefined();
+  });
+
+  it('picks up a sliding sheet where it is', () => {
+    const { scroller, drawer, slide, state, rerender, fire } = setup();
+    rerender({ ...state, index: 2 });
+    slide.y = 400;
+    act(() => jest.advanceTimersByTime(16));
+    fire('pointerdown', 0, { ...mouseDown, clientY: 500 });
+    fire('pointermove', 10, { ...mouseMove, clientY: 490 });
+    expect(scroller.scrollTop).toBe(610);
+    expect(drawer.getBoundingClientRect().top).toBe(390);
   });
 
   it('blocks sheet autoscroll during text selection without capturing the field', () => {
@@ -848,13 +784,13 @@ describe('web scroll snapping', () => {
       fire('keydown', 0, event);
       return event.preventDefault;
     };
+    const list = { overflowY: 'auto', scrollTop: 0, scrollHeight: 500, clientHeight: 200 };
     expect(press('PageUp', { parentElement: null })).toHaveBeenCalled();
     expect(press('a', { parentElement: null })).not.toHaveBeenCalled();
     expect(press('Home', { closest: () => ({}) })).not.toHaveBeenCalled();
-    Object.assign(global, { getComputedStyle: () => ({ overflowY: 'auto' }) });
-    expect(
-      press('ArrowDown', { scrollHeight: 500, clientHeight: 200, parentElement: null })
-    ).not.toHaveBeenCalled();
+    expect(press('ArrowDown', { ...list, parentElement: null })).not.toHaveBeenCalled();
+    // At its edge, the list would pass the key on to the sheet
+    expect(press('ArrowUp', { ...list, parentElement: null })).toHaveBeenCalled();
     scroller.contains.mockReturnValue(false);
     expect(press('PageUp', { parentElement: null })).not.toHaveBeenCalled();
   });
@@ -867,10 +803,10 @@ describe('web scroll snapping', () => {
   });
 
   it('rests on the exact detent when the browser rounds the scroll offset', () => {
-    const { scroller, fire } = setup({ ...drawerState(), contentHeight: 281.667 });
-    scroller.scrollTop = 282;
-    fire('scroll');
-    expect(scroller.style.setProperty).toHaveBeenLastCalledWith('--truesheet-reveal', '281.667px');
+    const { body, fire, scrollTo } = setup({ ...drawerState(), contentHeight: 281.667 });
+    fire('touchstart');
+    scrollTo(282);
+    expect(body.style.height).toBe('281.667px');
   });
 
   it('leaves selectable text to the browser', () => {
@@ -905,53 +841,60 @@ describe('web scroll snapping', () => {
     }
   );
 
-  it('ends the drag when the touched element unmounts', () => {
-    const { scroller, touched, state, fire } = setup();
-    fire('touchstart');
-    scroller.scrollTop -= 200;
-    fire('scroll');
-    const release = { type: 'touchend', timeStamp: 1000, target: touched, touches: [] };
-    act(() => touched.events.touchend!(release));
-    expect(state.onRelease).not.toHaveBeenCalled();
-    scroller.contains.mockReturnValue(false);
-    act(() => touched.events.touchend!(release));
-    expect(state.onRelease).toHaveBeenCalledTimes(1);
-    expect(state.onDismiss).toHaveBeenCalledTimes(1);
-  });
-
   it('keeps dragging until the last finger lifts', () => {
-    const { scroller, state, fire } = setup();
+    const { touched, state, fire, lift, scrollTo } = setup();
     fire('touchstart');
-    scroller.scrollTop -= 200;
-    fire('scroll');
-    fire('touchend', 500, { touches: [{ clientY: 700 }] });
+    scrollTo(100);
+    lift(500, 700, { touches: [{ target: touched }] });
     expect(state.onRelease).not.toHaveBeenCalled();
     expect(state.onDismiss).not.toHaveBeenCalled();
-    scroller.scrollTop = 300;
-    fire('scroll');
-    fire('touchend', 1000);
+    scrollTo(300, 600);
+    lift(1000);
     expect(state.onRelease).toHaveBeenCalledTimes(1);
     expect(state.onDismiss).not.toHaveBeenCalled();
   });
 
   it('returns an undraggable sheet to its detent when the browser scrolls to a field', () => {
-    const { scroller, state, fire } = setup({ ...drawerState(), draggable: false });
-    scroller.scrollTop = 580;
-    fire('scroll');
+    const { scroller, state, fire, scrollTo } = setup({ ...drawerState(), draggable: false });
+    scrollTo(580);
     expect(scroller.scrollTop).toBe(300);
     fire('scrollend');
     expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
   });
 
-  it('reports a single blocked dismissal on release', () => {
-    const { scroller, state, fire, rerender } = setup();
-    rerender({ ...state, dismissible: false });
+  it.each([
+    { pull: 30, attempts: 1 },
+    { pull: 20, attempts: 0 },
+  ])('reports $attempts attempts for a blocked $pull px pull', ({ pull, attempts }) => {
+    const { state, fire, lift, wheel, idle } = setup({ ...drawerState(), dismissible: false }, 300);
     fire('touchstart');
-    scroller.scrollTop -= 30;
-    fire('scroll');
-    fire('scroll');
-    fire('touchend', 100);
-    expect(state.onDismissAttempt).toHaveBeenCalledTimes(1);
+    lift(100, 700 + pull);
+    expect(state.onDismissAttempt).toHaveBeenCalledTimes(attempts);
+    fire('pointerdown', 200, { ...mouseDown, clientY: 700 });
+    fire('pointermove', 300, { ...mouseMove, clientY: 700 + pull });
+    fire('pointerup', 400, { clientY: 700 + pull });
+    expect(state.onDismissAttempt).toHaveBeenCalledTimes(attempts * 2);
+    idle();
+    wheel(-pull);
+    if (attempts) wheel(-pull);
+    idle();
+    expect(state.onDismissAttempt).toHaveBeenCalledTimes(attempts * 3);
     expect(state.onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('does not take pulling a list down to its top for an attempt', () => {
+    const { state, fire, lift } = setup({ ...drawerState(), dismissible: false }, 300);
+    const list = { overflowY: 'auto', scrollTop: 40, scrollHeight: 900, clientHeight: 400 };
+    let end: (event: object) => void;
+    const addEventListener = (type: string, handler: typeof end) => {
+      if (type === 'touchend') end = handler;
+    };
+    fire('touchstart', 0, { target: { ...list, parentElement: null, addEventListener } });
+    const changedTouches = [{ clientX: 0, clientY: 900 }];
+    act(() => end({ type: 'touchend', timeStamp: 100, touches: [], changedTouches }));
+    expect(state.onDismissAttempt).not.toHaveBeenCalled();
+    fire('touchstart', 200);
+    lift(300, 900);
+    expect(state.onDismissAttempt).toHaveBeenCalledTimes(1);
   });
 });

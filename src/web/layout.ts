@@ -2,6 +2,13 @@
 
 export const FOOTER_INSET = '--truesheet-footer-inset';
 
+// Set while a list extends below the sheet's body. See drawerStyles.
+const BLEED = '--truesheet-bleed';
+
+export const getVisibleHeight = (scrollable: HTMLElement) =>
+  scrollable.offsetHeight +
+  Math.min(0, Number.parseFloat(getComputedStyle(scrollable).marginBottom) || 0);
+
 interface SheetLayoutOptions {
   drawer: HTMLElement;
   layout: HTMLElement;
@@ -110,7 +117,7 @@ export function observeSheetLayout({
     let inset = 0;
     const footer = getFooter();
     if (footerInsetAdjustment && scroller && footer) {
-      let bottom = scroller.offsetTop + scroller.offsetHeight;
+      let bottom = scroller.offsetTop + getVisibleHeight(scroller);
       let parent = scroller.offsetParent;
       while (parent instanceof HTMLElement && parent !== layout) {
         bottom += parent.offsetTop;
@@ -152,14 +159,10 @@ export function observeSheetLayout({
       scroller?.setAttribute('data-truesheet-scrollable', '');
       insetPadding = '';
     }
-    if (
-      footerInsetAdjustment &&
-      scroller &&
-      (!insetPadding || scroller.style.paddingBottom !== insetPadding)
-    ) {
+    if (scroller && (!insetPadding || scroller.style.paddingBottom !== insetPadding)) {
       originalPadding = scroller.style.paddingBottom;
       const base = getComputedStyle(scroller).paddingBottom;
-      insetPadding = `calc(${base} + var(${FOOTER_INSET}, 0px))`;
+      insetPadding = `calc(${base} + var(${FOOTER_INSET}, 0px) + var(${BLEED}, 0px))`;
       scroller.style.paddingBottom = insetPadding;
       insetPadding = scroller.style.paddingBottom;
     }
@@ -215,7 +218,7 @@ export function observeSheetLayout({
     subtree: true,
   });
   const footer = getFooter();
-  if (absoluteFooter && footer) {
+  if (footer) {
     mutationObserver.observe(footer, { childList: true, characterData: true, subtree: true });
   }
 

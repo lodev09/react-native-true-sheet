@@ -17,7 +17,18 @@ jest.mock('../web/drawer', () => {
     React.createElement('div', props, children);
   const Portal = ({ children }: { children: React.ReactNode }) =>
     React.createElement('div', null, children);
-  return { Drawer: { Root, Content, Portal, Overlay: Root, Title: Root, Handle: Root } };
+  return {
+    Drawer: {
+      Root,
+      Content,
+      Portal,
+      Overlay: Root,
+      Title: Root,
+      Handle: Root,
+      Body: Content,
+      Footer: Content,
+    },
+  };
 });
 
 jest.mock('../web/hydration', () => ({ useIsHydrated: jest.fn(() => true) }));

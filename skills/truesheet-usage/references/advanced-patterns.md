@@ -296,7 +296,7 @@ function AnimatedBackdrop() {
 
 ## Web
 
-Touch uses CSS scroll snap. Mouse drags settle on release. Wheel and trackpad gestures move one detent at a time. At the lowest detent, `dismissThreshold` controls how far to pull down to dismiss. Dragging past the largest detent or below a locked sheet's lowest detent meets resistance, stronger on trackpads. Pass `scrollableRef` so a swipe expands the sheet before scrolling the list.
+Touch uses CSS scroll snap, so the browser moves the sheet even while JS is busy. Mouse drags settle on release. Wheel and trackpad gestures move one detent at a time. At the lowest detent, `dismissThreshold` controls how far to pull down to dismiss. The sheet stops at the largest detent and at a locked sheet's lowest detent. Safari bounces touch drags past them. Pass `scrollableRef` so a swipe expands the sheet before scrolling the list.
 
 ### Installation
 
