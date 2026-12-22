@@ -455,13 +455,29 @@ describe('web scroll snapping', () => {
     act(() => jest.advanceTimersByTime(32));
     const atRest = 'inset(calc(700px - var(--sheet-shadow)) 0px 0px';
     expect(scroller.style.clipPath).toContain(atRest);
-    expect(scroller.getAttribute('data-truesheet-moving')).toBeUndefined();
     fire('touchstart');
     expect(scroller.style.clipPath).toContain('inset(0px 0px 0px');
-    expect(scroller.getAttribute('data-truesheet-moving')).toBe('');
     lift(50);
     idle();
     expect(scroller.style.clipPath).toContain(atRest);
+  });
+
+  it('extends lists only while the sheet is away from its detent, not on touch', () => {
+    const { scroller, slide, state, rerender, fire, lift, scrollTo, idle } = setup();
+    const moving = () => scroller.getAttribute('data-truesheet-moving');
+    fire('touchstart');
+    expect(moving()).toBeUndefined();
+    scrollTo(340);
+    expect(moving()).toBe('');
+    scrollTo(300);
+    expect(moving()).toBeUndefined();
+    lift(1000);
+    idle();
+    rerender({ ...state, index: 1 });
+    expect(moving()).toBe('');
+    slide.running = false;
+    act(() => jest.advanceTimersByTime(16));
+    expect(moving()).toBeUndefined();
   });
 
   it('holds the active snap point until a drag is deliberate', () => {

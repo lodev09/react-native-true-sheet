@@ -110,7 +110,10 @@ export function useSheetScroll(
       // From the first frame of a slide, as the footer needs the full height to rest at the bottom
       const raised = props.gap > 0 && Math.max(reveal, offset + origin) > lowest + 1;
       scroller.toggleAttribute('data-truesheet-raised', raised);
-      scroller.toggleAttribute('data-truesheet-moving', !resting);
+      // Not on touch: resizing a list as it's touched moves its indicator, and can stop Safari from
+      // scrolling it
+      const moving = slides.length > 0 || offset !== points[props.index];
+      scroller.toggleAttribute('data-truesheet-moving', moving);
       // Mobile Safari only pans from a scroller that accepts touches itself. At rest, clip its hit
       // area to the sheet so the page behind stays interactive. Keep a clip while it moves too:
       // adding or removing one on touch makes Safari pan the sheet instead of the list inside.

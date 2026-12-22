@@ -158,7 +158,7 @@ export function observeSheetLayout({
   if (measurement) measurementObserver.observe(measurement);
 
   const resetList = () => {
-    list?.removeAttribute('data-truesheet-scrollable');
+    list?.removeAttribute('data-truesheet-list');
     if (list && list.style.paddingBottom === insetPadding) {
       list.style.paddingBottom = originalPadding;
     }
@@ -169,13 +169,15 @@ export function observeSheetLayout({
     const nextScroller = getScrollable();
     if (nextScroller !== scroller) {
       contentChanged = true;
+      scroller?.removeAttribute('data-truesheet-scrollable');
       scroller = nextScroller;
+      scroller?.setAttribute('data-truesheet-scrollable', '');
     }
     const nextList = scroller ?? findList(getContent());
     if (nextList !== list) {
       resetList();
       list = nextList;
-      list?.setAttribute('data-truesheet-scrollable', '');
+      list?.setAttribute('data-truesheet-list', '');
       insetPadding = '';
     }
     if (list && (!insetPadding || list.style.paddingBottom !== insetPadding)) {
@@ -250,6 +252,7 @@ export function observeSheetLayout({
       resizeObserver.disconnect();
       measurementObserver.disconnect();
       resetList();
+      scroller?.removeAttribute('data-truesheet-scrollable');
       layout.style.removeProperty(FOOTER_INSET);
       measurement?.remove();
     },

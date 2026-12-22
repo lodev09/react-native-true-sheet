@@ -83,7 +83,7 @@ export const drawerStyles = /* css */ `
   --truesheet-bleed: 100vh;
 }
 
-[data-truesheet-moving] [data-truesheet-body] [data-truesheet-scrollable] {
+[data-truesheet-moving] [data-truesheet-body] [data-truesheet-list] {
   margin-bottom: calc(-1 * var(--truesheet-bleed));
 }
 

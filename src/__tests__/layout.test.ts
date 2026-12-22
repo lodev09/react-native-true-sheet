@@ -171,14 +171,14 @@ describe('web list detection', () => {
     })) as unknown as typeof getComputedStyle;
   });
 
-  it('extends a scroll view without a `scrollableRef`, and restores it', () => {
+  it('extends a scroll view without a `scrollableRef` but never locks it', () => {
     const list = element('auto', 400, rows);
     const content = element('visible', 400, element('visible', 400, list));
     const observer = observeContent(content);
-    expect(list.setAttribute).toHaveBeenCalledWith('data-truesheet-scrollable', '');
+    expect(list.setAttribute.mock.calls).toEqual([['data-truesheet-list', '']]);
     expect(list.style.paddingBottom).toContain('calc(8px + ');
     observer.disconnect();
-    expect(list.removeAttribute).toHaveBeenCalledWith('data-truesheet-scrollable');
+    expect(list.removeAttribute).toHaveBeenCalledWith('data-truesheet-list');
     expect(list.style.paddingBottom).toBe('');
   });
 
