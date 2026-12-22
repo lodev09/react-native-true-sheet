@@ -80,3 +80,104 @@ Use the `detached` prop to render the sheet as a floating card, not attached to 
   {/* Content */}
 </TrueSheet>
 ```
+
+## Views That Follow the Sheet
+
+During a touch drag, the browser moves the sheet before your code hears about it. A view that you move from [`onPositionChange`](../reference/events#onpositionchange) or [`animatedPosition`](reanimated#available-values), such as a floating button, trails the sheet by about a frame. The gap grows on a fast drag or a busy page. It only shows while the sheet scrolls. At rest, the view lines up.
+
+This is a limitation of native scrolling on the web, not something `TrueSheet` can fix from JavaScript. For most views it's hard to notice. If it matters in your app, let the browser move the view too, with a [`ScrollTimeline`](https://developer.mozilla.org/en-US/docs/Web/API/ScrollTimeline).
+
+Add this helper to your app:
+
+```ts title="followSheet.ts"
+import { Platform } from 'react-native'
+
+const STEP = 8 // px
+
+/**
+ * Lets the browser move `view` with the sheet until the drag settles.
+ * `content` is any view inside the sheet.
+ */
+export function followSheet(
+  view: unknown,
+  content: unknown,
+  getTranslateY: (position: number) => number
+) {
+  if (Platform.OS !== 'web' || !('ScrollTimeline' in window)) return
+
+  const sheet = (content as HTMLElement).closest('[data-truesheet-drawer]')
+  const scroller = sheet?.closest('[data-truesheet-scroll]')
+  if (!sheet || !scroller) return
+
+  // The sheet's position is `start` minus the scroll offset
+  const start = sheet.getBoundingClientRect().top + scroller.scrollTop
+  const distance = scroller.scrollHeight - scroller.clientHeight
+  const steps = Math.ceil(distance / STEP)
+  const transform = Array.from({ length: steps + 1 }, (_, i) => {
+    return `translateY(${getTranslateY(start - (distance * i) / steps)}px)`
+  })
+  const animation = (view as HTMLElement).animate(
+    { transform },
+    { timeline: new ScrollTimeline({ source: scroller }), fill: 'both' }
+  )
+
+  let settled = false
+  scroller.addEventListener('scrollend', () => (settled = true), { once: true })
+
+  // Hand back to the animated style when something other than the scroll moves the sheet,
+  // or when Safari bounces past the scroll range
+  const check = () => {
+    const offset = scroller.scrollTop
+    const slides = Math.abs(sheet.getBoundingClientRect().top + offset - start) > 1
+    if (settled || slides || offset < 0 || offset > distance) animation.cancel()
+    else requestAnimationFrame(check)
+  }
+  requestAnimationFrame(check)
+}
+```
+
+Then call it from `onDragBegin`. Keep your animated style: native, older browsers, and every move that isn't a touch drag still use it.
+
+```tsx {1,9-12,20,23,25}
+import { followSheet } from './followSheet'
+
+const MapScreen = () => {
+  const { height } = useWindowDimensions()
+  const { animatedPosition } = useReanimatedTrueSheet()
+  const buttonRef = useRef<ComponentRef<typeof View>>(null)
+  const contentRef = useRef<ComponentRef<typeof View>>(null)
+
+  const getTranslateY = (position: number) => {
+    'worklet'
+    return position - height
+  }
+
+  const buttonStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: getTranslateY(animatedPosition.value) }],
+  }))
+
+  return (
+    <>
+      <Animated.View ref={buttonRef} style={[styles.button, buttonStyle]} />
+      <ReanimatedTrueSheet
+        detents={[0.3, 0.6, 0.9]}
+        onDragBegin={() => followSheet(buttonRef.current, contentRef.current, getTranslateY)}
+      >
+        <View ref={contentRef}>{/* Content */}</View>
+      </ReanimatedTrueSheet>
+    </>
+  )
+}
+
+const styles = StyleSheet.create({
+  button: { position: 'absolute', right: 16, bottom: 0 },
+})
+```
+
+- `getTranslateY` must depend only on the position. It runs once per step when the drag starts, not on every frame.
+- The view needs a `transform` with only `translateY`. The helper replaces the whole `transform` during the drag.
+- Browsers without `ScrollTimeline` keep the lag, and so does Safari while the sheet bounces past its first or last detent.
+
+:::warning
+The helper finds the sheet by `data-truesheet-drawer` and `data-truesheet-scroll`. These attributes are internal and can change in any release. If they do, the view goes back to its animated style.
+:::

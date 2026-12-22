@@ -339,6 +339,23 @@ await dismiss('my-sheet')
 </TrueSheet>
 ```
 
+### Views that follow the sheet
+
+Known limitation: during a touch drag, a view moved from `onPositionChange` or `animatedPosition` trails the sheet by about a frame, because the browser scrolls the sheet before JS hears about it. No prop changes this. For most views, leave it.
+
+If it matters, copy the `followSheet` helper from the [web guide](https://sheet.lodev09.com/guides/web#views-that-follow-the-sheet) into the app. It moves the view with a `ScrollTimeline` during the drag. Keep the animated style as the base:
+
+```tsx
+<Animated.View ref={buttonRef} style={[styles.button, buttonStyle]} />
+<ReanimatedTrueSheet
+  onDragBegin={() => followSheet(buttonRef.current, contentRef.current, getTranslateY)}
+>
+  <View ref={contentRef}>…</View>
+</ReanimatedTrueSheet>
+```
+
+`getTranslateY(position)` is a worklet shared with `buttonStyle`, and can depend only on the position. The helper reads internal `data-truesheet-*` attributes, so recheck it when upgrading.
+
 ---
 
 ## Side sheets

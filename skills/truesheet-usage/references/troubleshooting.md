@@ -14,6 +14,7 @@ Common issues and fixes when using TrueSheet, organized by symptom.
 - [Gesture handler not working (Android)](#gesture-handler-not-working-android)
 - [initialDetentIndex sheet covers or misses a deep-linked screen (iOS)](#initialdetentindex-sheet-covers-or-misses-a-deep-linked-screen-ios)
 - [Sheet route shows briefly before a redirect (Web)](#sheet-route-shows-briefly-before-a-redirect-web)
+- [View trails the sheet while dragging (Web)](#view-trails-the-sheet-while-dragging-web)
 - [Large title doesn't collapse on scroll (iOS)](#large-title-doesnt-collapse-on-scroll-ios)
 - [Sheet floats with side and bottom margins (iOS 26+)](#sheet-floats-with-side-and-bottom-margins-ios-26)
 - [Sheet pushed off-screen when the keyboard opens (Android)](#sheet-pushed-off-screen-when-the-keyboard-opens-android)
@@ -159,6 +160,14 @@ Use `flexGrow: 1` instead of `flex: 1` — the sheet's content wraps its natural
 **Cause:** Expo Router loads web routes lazily by default (`asyncRoutes`), so the route's screen renders only after its sheet has opened.
 
 **Fix:** Redirect before navigating to the sheet route, or turn off async routes for web: `['expo-router', { asyncRoutes: { web: false } }]` in the app config plugins. Every route then ships in the initial web bundle.
+
+## View trails the sheet while dragging (Web)
+
+**Symptom:** On web, a view moved from `onPositionChange` or `animatedPosition` (e.g. a floating button) lags about a frame behind the sheet during a touch drag.
+
+**Cause:** The browser scrolls the sheet before JS hears about it. Known limitation.
+
+**Fix:** Accept it, or move the view with a `ScrollTimeline` during the drag. See [Views that follow the sheet](./advanced-patterns.md#views-that-follow-the-sheet).
 
 ## Large title doesn't collapse on scroll (iOS)
 
