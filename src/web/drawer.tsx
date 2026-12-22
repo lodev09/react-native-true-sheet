@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Presence } from '@radix-ui/react-presence';
 import type { DismissThreshold, SheetDetent } from '../TrueSheet.types';
-import { SHEET_TRANSITION } from './constants';
+import { SHEET_EXIT_TRANSITION, SHEET_TRANSITION } from './constants';
 import { getDetentGeometry, getServerHeight } from './detents';
 import { useIsHydrated } from './hydration';
 import type { KeyboardViewport } from './keyboard';
@@ -121,7 +121,7 @@ function Overlay({ style }: { style: CSSProperties }) {
         style={
           {
             ...style,
-            '--sheet-transition': SHEET_TRANSITION,
+            '--sheet-transition': open ? SHEET_TRANSITION : SHEET_EXIT_TRANSITION,
             'opacity': visible ? 1 : 0,
             'pointerEvents': visible ? 'auto' : 'none',
           } as CSSProperties
@@ -213,7 +213,7 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
             'height': keyboardViewport && keyboardViewport.height + covered,
             'bottom': keyboardViewport && 'auto',
             '--sheet-covered': `${covered}px`,
-            '--sheet-transition': SHEET_TRANSITION,
+            '--sheet-transition': open ? SHEET_TRANSITION : SHEET_EXIT_TRANSITION,
             '--sheet-gap': `${gap}px`,
             '--sheet-min': px(min),
             '--sheet-max': px(max),
