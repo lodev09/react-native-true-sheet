@@ -435,11 +435,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     [measurePeek]
   );
 
-  // The peek's own onLayout only fires when *it* resizes. Content added above
-  // it moves it without resizing it, so re-measure its offset whenever the
-  // content view's layout changes.
-  const handleContentLayout = measurePeek;
-
   // An absolute (floating) header overlaps the content, so it contributes no
   // height to the 'auto' detent measurement.
   const absoluteHeader = headerOptions?.position === 'absolute';
@@ -490,7 +485,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
 
     setHeaderHeight(getDOMElement(headerElRef.current)?.offsetHeight ?? 0);
     setFooterHeight(getDOMElement(footerElRef.current)?.offsetHeight ?? 0);
-    measurePeek();
 
     const observer = observeSheetLayout({
       drawer: drawerContent,
@@ -507,6 +501,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         naturalHeightRef.current = height;
         setMeasuredContentHeight(height);
       },
+      measurePeek,
     });
 
     return () => observer.disconnect();
@@ -1292,7 +1287,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
                     footer && !absoluteFooter && { minHeight: peekContentHeight },
                     style,
                   ]}
-                  onLayout={handleContentLayout}
                 >
                   {children}
                 </View>

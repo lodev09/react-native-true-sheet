@@ -26,9 +26,11 @@ const tree = (iframes: MockIframe[]): MockTree => ({
 });
 
 let copy: MockTree | null;
+const measurePeek = jest.fn();
 
 beforeEach(() => {
   copy = null;
+  measurePeek.mockClear();
   global.document = {
     createElement: () => ({
       isConnected: true,
@@ -70,6 +72,7 @@ function observeContent(content: MockTree, scroller: HTMLElement | null = null) 
     footerInsetAdjustment: false,
     measureContent: true,
     onHeightChange: jest.fn(),
+    measurePeek,
   });
 }
 
@@ -147,6 +150,26 @@ describe('web content measurement', () => {
 
     expect(measured.style).toEqual({});
   });
+});
+
+it('measures the peek again when a child resizes, as the sheet caps the content itself', () => {
+  const observed: unknown[] = [];
+  const callbacks: (() => void)[] = [];
+  global.ResizeObserver = class {
+    constructor(callback: () => void) {
+      callbacks.push(callback);
+    }
+    observe(node: unknown) {
+      observed.push(node);
+    }
+  } as unknown as typeof ResizeObserver;
+  const child = {};
+  const content = { ...tree([]), children: [child] };
+  observeContent(content);
+  expect(observed).toContain(child);
+  measurePeek.mockClear();
+  callbacks[0]!();
+  expect(measurePeek).toHaveBeenCalledTimes(1);
 });
 
 describe('web list detection', () => {

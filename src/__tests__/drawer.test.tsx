@@ -325,14 +325,17 @@ describe('web scroll snapping', () => {
     const overlay = { style: { opacity: '' } };
     state.overlay.current = overlay as HTMLDivElement;
     const result = renderHook(
-      (props: DrawerState) =>
+      (props: DrawerState) => {
+        const measured = { auto: props.contentHeight, peek: props.peekHeight };
         useSheetScroll(scroller as unknown as HTMLDivElement, props, {
           points: [props.contentHeight, 600, 1000]
             .slice(0, props.snapPoints.length)
+            .map((height, i) => measured[props.snapPoints[i] as 'auto' | 'peek'] ?? height)
             .map((height) => height + props.gap - origin),
           origin,
           dismissDistance: props.dismissThreshold === 'short' ? 56 : props.contentHeight / 2,
-        }),
+        });
+      },
       { initialProps: state }
     );
     const fire = (type: string, timeStamp = 0, event = {}) =>
@@ -384,6 +387,40 @@ describe('web scroll snapping', () => {
 
   const slideOf = (element: { animate: jest.Mock }) => element.animate.mock.lastCall?.[0].translate;
 
+  it.each(['auto', 'peek'] as const)('slides a resize of `%s` once the sheet shows', (detent) => {
+    const { scroller, drawer, state, rerender } = setup({
+      ...drawerState(),
+      snapPoints: [detent, 0.6, 1],
+      activeSnapPoint: detent,
+      contentHeight: 0,
+      peekHeight: 0,
+    });
+    const resize = (height: number) =>
+      rerender({ ...state, contentHeight: height, peekHeight: height });
+    resize(200);
+    resize(300);
+    expect(scroller.scrollTop).toBe(300);
+    expect(drawer.animate).not.toHaveBeenCalled();
+    act(() => jest.advanceTimersByTime(16));
+    resize(390);
+    expect(scroller.scrollTop).toBe(390);
+    expect(slideOf(drawer)).toEqual(['0 90px', '0 0']);
+  });
+
+  it('keeps sliding when only the height of another detent changes', () => {
+    const { drawer, slide, state, rerender } = setup({
+      ...drawerState(),
+      snapPoints: ['peek', 'auto', 1],
+      activeSnapPoint: 'peek',
+    });
+    act(() => jest.advanceTimersByTime(16));
+    rerender({ ...state, peekHeight: 200 });
+    slide.y = 60;
+    rerender({ ...state, peekHeight: 200, contentHeight: 400 });
+    expect(slide.running).toBe(true);
+    expect(drawer.animate).toHaveBeenCalledTimes(1);
+  });
+
   it('slides intrinsic auto changes but follows the keyboard and user input directly', () => {
     const { scroller, drawer, state, rerender, fire, scrollTo } = setup({
       ...drawerState(),
@@ -391,6 +428,7 @@ describe('web scroll snapping', () => {
       activeSnapPoint: 'auto',
     });
     expect(drawer.animate).not.toHaveBeenCalled();
+    act(() => jest.advanceTimersByTime(16));
     rerender({ ...state, contentHeight: 390 });
     expect(scroller.scrollTop).toBe(390);
     expect(slideOf(drawer)).toEqual(['0 90px', '0 0']);

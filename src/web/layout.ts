@@ -35,6 +35,7 @@ interface SheetLayoutOptions {
   footerInsetAdjustment: boolean;
   measureContent: boolean;
   onHeightChange: (height: number) => void;
+  measurePeek: () => void;
 }
 
 // A cloned iframe loads its page again under the same name, so embeds that look
@@ -66,6 +67,7 @@ export function observeSheetLayout({
   footerInsetAdjustment,
   measureContent,
   onHeightChange,
+  measurePeek,
 }: SheetLayoutOptions) {
   let frame = 0;
   let disposed = false;
@@ -150,10 +152,13 @@ export function observeSheetLayout({
     layout.style.setProperty(FOOTER_INSET, `${inset}px`);
   };
 
-  const resizeObserver = new ResizeObserver(() => {
+  const refresh = () => {
     updateInset();
     measure();
-  });
+    measurePeek();
+  };
+
+  const resizeObserver = new ResizeObserver(refresh);
   const measurementObserver = new ResizeObserver(measure);
   if (measurement) measurementObserver.observe(measurement);
 
@@ -194,6 +199,8 @@ export function observeSheetLayout({
       getFooter(),
       scroller,
       measurement && scroller?.firstElementChild,
+      // The sheet caps the content's own height, so only its children show that it changed
+      ...(getContent()?.children ?? []),
     ]) {
       if (node) nodes.add(node);
     }
@@ -210,8 +217,7 @@ export function observeSheetLayout({
       }
     }
 
-    updateInset();
-    measure();
+    refresh();
   };
 
   const mutationObserver = new MutationObserver((mutations) => {

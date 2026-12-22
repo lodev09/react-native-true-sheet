@@ -36,11 +36,13 @@ export function useSheetScroll(
   geometry: ScrollGeometry
 ) {
   const current = useRef({ state, geometry });
-  const controls = useRef<{ place: (animate: boolean) => void; follow: () => boolean } | null>(
-    null
-  );
+  const controls = useRef<{
+    place: (animate: boolean) => void;
+    follow: () => boolean;
+    isShown: () => boolean;
+  } | null>(null);
   const placed = useRef<DrawerState | null>(null);
-  const { open, index, gap, keyboardViewport, contentHeight, snapPoints } = state;
+  const { open, index, gap, keyboardViewport, contentHeight, peekHeight, snapPoints } = state;
 
   useLayoutEffect(() => {
     current.current = { state, geometry };
@@ -54,6 +56,7 @@ export function useSheetScroll(
     const controller = new AbortController();
     const { signal } = controller;
     let frame = 0;
+    let shown = false;
     let idleTimer = 0;
     let wheelTimer = 0;
     let position = NaN;
@@ -155,6 +158,7 @@ export function useSheetScroll(
     };
 
     const track = () => {
+      shown = true;
       const animating = [wrapper, drawer].some((element) =>
         element.getAnimations().some((animation) => animation.playState === 'running')
       );
@@ -198,8 +202,11 @@ export function useSheetScroll(
         state: { index: active },
         geometry: { points },
       } = current.current;
+      const offset = points[active]!;
       scrolling = false;
-      moveTo(points[active]!, animate);
+      // When only another detent changes, a slide to this one goes on
+      if (!animate && slides.length && Math.abs(scroller.scrollTop - offset) < 1) update();
+      else moveTo(offset, animate);
       scroller.removeAttribute('data-truesheet-snapping');
     };
 
@@ -471,6 +478,7 @@ export function useSheetScroll(
         if (isBusy()) update();
         return isBusy();
       },
+      isShown: () => shown,
     };
     startTracking();
     return () => {
@@ -494,13 +502,14 @@ export function useSheetScroll(
     // The browser's toolbar or the content can resize mid-gesture. Settling catches up with it.
     if (previous && !moved && controls.current!.follow()) return;
     const detent = snapPoints[index];
+    // Until its first frame, the sheet is still being measured
     const resized =
       previous != null &&
+      controls.current!.isShown() &&
       previous.keyboardViewport === keyboardViewport &&
       (previous.snapPoints[previous.index] !== detent ||
-        (detent === 'auto' &&
-          previous.contentHeight > 0 &&
-          previous.contentHeight !== contentHeight));
+        (detent === 'auto' && previous.contentHeight !== contentHeight) ||
+        (detent === 'peek' && previous.peekHeight !== peekHeight));
     controls.current!.place(moved || resized);
   }, [scroller, open, index, layoutKey, keyboardViewport]);
 }
