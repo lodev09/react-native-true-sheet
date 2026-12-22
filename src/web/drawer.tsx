@@ -234,6 +234,7 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
             if (e.target === e.currentTarget) pressDim(state);
           }}
         >
+          {dismissible && <div data-truesheet-snap="exit" />}
           {points.map((point, i) => (
             <div
               key={i}

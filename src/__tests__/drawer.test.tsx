@@ -276,7 +276,8 @@ describe('web drawer', () => {
     const result = render(sheet(state));
     const snaps = () =>
       result.UNSAFE_root.findAll(
-        (node: { props: object }) => 'data-truesheet-snap' in node.props
+        ({ props }: { props: Record<string, unknown> }) =>
+          'data-truesheet-snap' in props && props['data-truesheet-snap'] !== 'exit'
       ).map((node: { props: { style: { top: number } } }) => node.props.style.top);
     const origin = () =>
       result.UNSAFE_root.findByProps({ 'data-truesheet-wrapper': '' }).props.style[
@@ -910,66 +911,113 @@ describe('web scroll snapping', () => {
     expect(slideOf(drawer)).toEqual(['0 -65px', '0 0']);
   });
 
-  it.each([
-    { index: 0, deltaY: 100, point: 0.6 },
-    { index: 2, deltaY: -100, point: 0.6 },
-    // Displays with a scale of 2
-    { index: 0, deltaY: 50, point: 0.6 },
-    // A line delta
-    { index: 0, deltaY: 3, deltaMode: 1, point: 0.6 },
-  ])('moves one detent per wheel gesture from index $index by $deltaY', (item) => {
-    const { index, point, ...event } = item;
-    const { state, rerender, wheel, idle } = setup({ ...drawerState(), index });
-    for (let i = 0; i < 5; i++) {
-      expect(wheel(event.deltaY, event)).toHaveBeenCalled();
-      if (!i) rerender({ ...state, index: 1 });
-      act(() => jest.advanceTimersByTime(65));
-    }
-    expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
-    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(point);
+  it('lets the browser move the sheet with the wheel and reports where it rests', () => {
+    const { scroller, drawer, state, fire, scrollTo, wheel, idle } = setup();
+    expect(wheel(20)).not.toHaveBeenCalled();
+    scrollTo(450);
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(550, 0);
+    // The fingers rest on the trackpad
+    fire('scrollend');
     idle();
-    wheel(event.deltaY, event);
-    expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(2);
-  });
-
-  it('follows a light wheel pull and slides back when it stops', () => {
-    const { scroller, drawer, state, wheel, idle } = setup();
-    wheel(15);
-    wheel(15);
-    expect(scroller.scrollTop).toBe(330);
-    expect(scroller.getAttribute('data-truesheet-snapping')).toBe('off');
+    expect(scroller.scrollTop).toBe(450);
     expect(drawer.animate).not.toHaveBeenCalled();
-    idle();
-    expect(scroller.scrollTop).toBe(300);
-    expect(slideOf(drawer)).toEqual(['0 -30px', '0 0']);
-    expect(scroller.getAttribute('data-truesheet-snapping')).toBeUndefined();
     expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
+    scrollTo(600);
+    fire('scrollend');
+    idle();
+    expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
   });
 
   it.each([
     { threshold: 'half', distance: 150 },
     { threshold: 'short', distance: 56 },
-  ] as const)('dismisses a wheel pull past the $threshold threshold once', (item) => {
-    const { state, wheel, idle } = setup({ ...drawerState(), dismissThreshold: item.threshold });
-    wheel(-item.distance);
-    expect(state.onDismiss).not.toHaveBeenCalled();
-    wheel(-1);
-    wheel(-50);
+  ] as const)('lets go of the sheet for a wheel past the $threshold threshold', (item) => {
+    const { threshold, distance } = item;
+    const { scroller, state, fire, scrollTo, wheel, idle } = setup({
+      ...drawerState(),
+      dismissThreshold: threshold,
+    });
+    const snapping = () => scroller.getAttribute('data-truesheet-snapping');
+    wheel(-20);
+    scrollTo(300 - distance);
+    expect(snapping()).toBeUndefined();
+    scrollTo(299 - distance);
+    expect(snapping()).toBe('exit');
+    fire('scrollend');
     idle();
+    expect(snapping()).toBe('exit');
+    expect(state.onDismiss).not.toHaveBeenCalled();
+    wheel(20);
+    scrollTo(290);
+    expect(snapping()).toBeUndefined();
+    scrollTo(30);
+    expect(state.onDismiss).not.toHaveBeenCalled();
+    scrollTo(20);
     expect(state.onDismiss).toHaveBeenCalledTimes(1);
   });
 
+  it('counts the speed of a wheel only until it stops', () => {
+    const { scroller, state, scrollTo, wheel, idle } = setup();
+    for (let i = 0; i < 3; i++) {
+      wheel(-30, { timeStamp: i * 16 });
+      scrollTo(270 - i * 30);
+    }
+    expect(scroller.getAttribute('data-truesheet-snapping')).toBe('exit');
+    idle();
+    expect(scroller.getAttribute('data-truesheet-snapping')).toBeUndefined();
+    expect(state.onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('moves the sheet for mouse wheel steps that Safari ignores', () => {
+    const { scroller, drawer, state, wheel, idle } = setup();
+    const step = { cancelable: true };
+    expect(wheel(-4, step)).not.toHaveBeenCalled();
+    expect(wheel(-3, { ...step, deltaMode: 1 })).toHaveBeenCalled();
+    expect(scroller.scrollTop).toBe(248);
+    expect(slideOf(drawer)).toEqual(['0 -52px', '0 0']);
+    expect(scroller.getAttribute('data-truesheet-snapping')).toBe('off');
+    idle();
+    expect(scroller.scrollTop).toBe(300);
+    expect(scroller.getAttribute('data-truesheet-snapping')).toBeUndefined();
+    expect(state.onDismiss).not.toHaveBeenCalled();
+    wheel(-75, step);
+    wheel(-75, step);
+    expect(state.onDismiss).not.toHaveBeenCalled();
+    wheel(-1, step);
+    expect(state.onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves trackpads and steps up to the browser', () => {
+    const { scroller, wheel, idle } = setup();
+    wheel(-4, { cancelable: true });
+    expect(wheel(-40, { cancelable: false })).not.toHaveBeenCalled();
+    idle();
+    wheel(4, { cancelable: true });
+    expect(wheel(40, { cancelable: true })).not.toHaveBeenCalled();
+    expect(scroller.scrollTop).toBe(300);
+  });
+
   it('leaves a wheel gesture to the list it starts in, even at its edge', () => {
-    const { scroller, state, wheel, idle } = setup({ ...drawerState(), index: 2 });
+    const { wheel, idle } = setup({ ...drawerState(), index: 2 });
     const list = { overflowY: 'auto', scrollTop: 40, scrollHeight: 900, clientHeight: 400 };
     const target = { ...list, parentElement: null };
     expect(wheel(-40, { target })).not.toHaveBeenCalled();
     target.scrollTop = 0;
     expect(wheel(-200, { target })).toHaveBeenCalled();
-    expect(scroller.scrollTop).toBe(1000);
-    expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
     idle();
-    wheel(-200, { target });
+    expect(wheel(-200, { target })).not.toHaveBeenCalled();
+  });
+
+  it('settles a touch drag after the wheel moved the sheet', () => {
+    const { state, fire, lift, scrollTo, wheel, idle } = setup();
+    wheel(20);
+    scrollTo(320);
+    idle();
+    fire('touchstart');
+    scrollTo(480);
+    lift(1000);
+    idle();
     expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
   });
 
@@ -1163,6 +1211,17 @@ describe('web scroll snapping', () => {
     if (attempts) wheel(-pull);
     idle();
     expect(state.onDismissAttempt).toHaveBeenCalledTimes(attempts * 3);
+    expect(state.onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('does not take a wheel down to the lowest detent for an attempt', () => {
+    const locked = { ...drawerState(), dismissible: false, index: 1 };
+    const { state, scrollTo, wheel } = setup(locked, 300);
+    wheel(-200);
+    scrollTo(0);
+    wheel(-200);
+    wheel(-200);
+    expect(state.onDismissAttempt).not.toHaveBeenCalled();
     expect(state.onDismiss).not.toHaveBeenCalled();
   });
 

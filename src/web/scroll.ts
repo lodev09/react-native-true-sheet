@@ -14,8 +14,8 @@ const FLICK_SPEED = 0.6; // px/ms
 const FLICK_TRAVEL = 300; // ms
 const SAMPLE_TIME = 8; // ms
 const IDLE_DELAY = 120; // ms
-// A mouse wheel tick is 100px or less, divided by the display's scale
-const WHEEL_DISTANCE = 40;
+// With less left to see, the sheet is as good as gone. The browser is slow over the last pixels.
+const EXIT_DISTANCE = 24;
 
 export interface ScrollGeometry {
   // Scroll offset of each detent
@@ -42,7 +42,7 @@ const slideFrom = (element: Element, y: number) =>
 /**
  * The sheet is the scroller's content and its detents are snap points, so the browser moves it
  * without waiting for the main thread. This follows the scroll offset with everything that can be
- * a frame late, and moves the sheet itself only for handle drags, wheels, and `resize()`.
+ * a frame late, and moves the sheet itself only for handle drags, some wheels, and `resize()`.
  */
 export function useSheetScroll(
   scroller: HTMLDivElement | null,
@@ -100,7 +100,9 @@ export function useSheetScroll(
     let motion = { offset: 0, time: 0, velocity: 0 };
     // Where the sheet was when it closed
     let left = 0;
-    let wheel: { inner: boolean; pull: number; done: boolean } | undefined;
+    let wheel: { inner: boolean; offset: number; pull?: number } | undefined;
+    // The browser follows the wheel and snaps. Only it knows when the fingers lift.
+    let wheeled = false;
 
     const isBusy = () => Boolean(touch || mouse || wheel || scrolling);
 
@@ -286,17 +288,13 @@ export function useSheetScroll(
       else setActiveSnapPoint(detents[next]!);
     };
 
-    const dismissPast = (offset: number, velocity = 0) => {
+    const isPastDismiss = (velocity: number) => {
       const {
-        state: { dismissible, onDismiss },
+        state: { dismissible },
         geometry: { points, dismissDistance },
       } = current.current;
-      const pull = Math.min(...points) - offset;
-      if (!dismissible || pull <= 0 || pull - velocity * FLICK_TRAVEL <= dismissDistance) {
-        return false;
-      }
-      onDismiss();
-      return true;
+      const pull = Math.min(...points) - scroller.scrollTop;
+      return dismissible && pull > 0 && pull - velocity * FLICK_TRAVEL > dismissDistance;
     };
 
     // Reports a pull of `distance` below the lowest detent of a sheet that can't be dismissed.
@@ -330,8 +328,18 @@ export function useSheetScroll(
       deliberate = false;
       if (!dragging) return velocity;
       dragging = false;
-      current.current.state.onRelease();
-      return dismissPast(scroller.scrollTop, velocity) ? undefined : velocity;
+      const { onRelease, onDismiss } = current.current.state;
+      onRelease();
+      if (!isPastDismiss(velocity)) return velocity;
+      onDismiss();
+      return undefined;
+    };
+
+    // Picks where the browser takes the sheet if the fingers lift now
+    const aimWheel = (falling: boolean) => {
+      const past = isPastDismiss(falling && wheel ? motion.velocity : 0);
+      if (past && falling) scroller.setAttribute('data-truesheet-snapping', 'exit');
+      else if (!past && !falling) scroller.removeAttribute('data-truesheet-snapping');
     };
 
     const settle = () => {
@@ -340,11 +348,21 @@ export function useSheetScroll(
         state: { open: isOpen, draggable, index: active, keyboardViewport: keyboard },
         geometry: { points },
       } = current.current;
-      if (!isOpen || !visible || touch || mouse || wheel) return;
+      if (!isOpen || !visible || touch || mouse || (wheel && !wheeled)) return;
+      const next = draggable ? closestIndex(points, scroller.scrollTop, active) : active;
+      if (wheeled) {
+        if (Math.abs(scroller.scrollTop - points[next]!) > 1) {
+          // The fingers can still be down
+          aimWheel(false);
+          return;
+        }
+        // Momentum goes on after the sheet rests
+        if (wheel && next === active) return;
+      }
       scrolling = false;
       const atRest = Math.abs(scroller.scrollTop - points[active]!) <= 1;
       if (atRest && slides.length) return;
-      goTo(draggable ? closestIndex(points, scroller.scrollTop, active) : active);
+      goTo(next);
       if (keyboard) revealFocusedElement(drawer);
     };
     // Older browsers lack scrollend
@@ -355,15 +373,14 @@ export function useSheetScroll(
 
     const onScroll = (event: Event) => {
       const {
-        state: { open: isOpen, draggable, index: active, onDrag, dismissThreshold },
-        geometry: { points },
+        state: { open: isOpen, draggable, index: active, onDrag, onDismiss, dismissThreshold },
+        geometry: { points, origin },
       } = current.current;
       if (!isOpen) {
         // A fling can go on for a frame
         scroller.scrollTop = left;
         return;
       }
-      if (wheel) return;
       const rest = points[active]!;
       const moved = Math.abs(scroller.scrollTop - rest) > 1;
       if (!draggable) {
@@ -384,9 +401,12 @@ export function useSheetScroll(
         trackMotion(event.timeStamp);
         onDrag();
       } else {
+        if (wheeled) aimWheel(scroller.scrollTop + origin < reveal);
         scheduleSettle();
       }
       update();
+      const exits = scroller.getAttribute('data-truesheet-snapping') === 'exit';
+      if (exits && scroller.scrollTop < EXIT_DISTANCE) onDismiss();
     };
 
     const startTouch = (event: TouchEvent) => {
@@ -398,6 +418,7 @@ export function useSheetScroll(
       if (touch) return;
       const { clientX: x, clientY: y } = event.touches[0]!;
       touch = { x, y, offset: scroller.scrollTop, inner: canScrollInside(event.target, -1) };
+      wheeled = false;
       startMotion(event.timeStamp);
       window.clearTimeout(idleTimer);
       if (!scrolling) scroller.setAttribute('data-truesheet-snapping', 'hold');
@@ -443,6 +464,7 @@ export function useSheetScroll(
       if (starts) {
         if (Math.abs(y - mouse.y) < 4) return;
         suppressClick = true;
+        wheeled = false;
         scroller.setAttribute('data-truesheet-snapping', 'off');
         scroller.setPointerCapture(event.pointerId);
         // Pick the sheet up where it is, even mid-slide
@@ -478,39 +500,45 @@ export function useSheetScroll(
     };
 
     const endWheel = () => {
-      const { inner } = wheel!;
       wheel = undefined;
-      if (!inner) settle();
+      settle();
     };
-    // Browsers disagree on when a wheel gesture ends and which snap point it picks, and a single
-    // mouse wheel tick rarely reaches the next one. Move one detent per gesture instead.
     const onWheel = (event: WheelEvent) => {
       const {
-        state: { open: isOpen, draggable, dismissible, index: active },
+        state: { open: isOpen, draggable, dismissible, onDismiss },
         geometry: { points },
       } = current.current;
       if (!isOpen || !draggable || mouse || event.ctrlKey) return;
       if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       window.clearTimeout(wheelTimer);
       wheelTimer = window.setTimeout(endWheel, IDLE_DELAY);
-      wheel ??= { inner: canScrollInside(event.target, event.deltaY), pull: 0, done: false };
-      // A list keeps the gesture when it reaches its edge
-      if (!wheel.inner || !canScrollInside(event.target, event.deltaY)) event.preventDefault();
-      if (wheel.inner || wheel.done) return;
-      const unit = [1, 16, scroller.clientHeight][event.deltaMode]!;
-      wheel.pull += event.deltaY * unit;
-      const { pull } = wheel;
-      const next = nextIndex(points, active, Math.sign(pull));
-      if (next !== active && Math.abs(pull) >= WHEEL_DISTANCE) {
-        wheel.done = true;
-        goTo(next);
-      } else if (next !== active || (pull < 0 && dismissible)) {
-        const offset = points[active]! + pull;
-        scroller.setAttribute('data-truesheet-snapping', 'off');
-        moveTo(offset, Math.abs(event.deltaY * unit) >= WHEEL_DISTANCE);
-        wheel.done = dismissPast(offset);
+      const delta = event.deltaY * [1, 16, scroller.clientHeight][event.deltaMode]!;
+      const lowest = Math.min(...points);
+      // Negative while Safari bounces
+      const offset = Math.max(0, scroller.scrollTop);
+      const starts = !wheel;
+      if (!wheel) {
+        startMotion(event.timeStamp);
+        const inner = canScrollInside(event.target, delta);
+        wheel = { inner, offset, pull: !inner && offset <= lowest ? 0 : undefined };
+        wheeled = true;
       } else {
-        wheel.done = attemptDismiss(-pull);
+        trackMotion(event.timeStamp);
+      }
+      // A list keeps the gesture when it reaches its edge
+      if (wheel.inner && !canScrollInside(event.target, delta)) event.preventDefault();
+      if (wheel.pull == null) return;
+      wheel.pull -= delta;
+      // Safari doesn't move for a mouse wheel step that has no snap point to go to. Unlike the rest
+      // of a trackpad gesture, each step is cancelable.
+      wheeled = starts || !event.cancelable || !dismissible || wheel.pull <= 0;
+      if (!wheeled) {
+        event.preventDefault();
+        scroller.setAttribute('data-truesheet-snapping', 'off');
+        moveTo(lowest - wheel.pull, true);
+        if (isPastDismiss(0)) onDismiss();
+      } else if (offset !== wheel.offset || attemptDismiss(wheel.pull)) {
+        wheel.pull = undefined;
       }
     };
 

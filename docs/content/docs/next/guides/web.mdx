@@ -4,7 +4,7 @@ description: Use TrueSheet on the web.
 keywords: [bottom sheet web, react native web, bottom sheet browser, expo web]
 ---
 
-`TrueSheet` uses CSS scroll snap for touch gestures. The browser moves the sheet itself, so a drag stays smooth while your app is busy. On desktop, drag the [`grabber`](../reference/configuration#grabber) with the mouse or scroll with a wheel or trackpad. The mouse can still select text in the content, and without a grabber it can't drag the sheet. Wheel and trackpad gestures move one detent at a time. At the lowest detent, a downward pull past the [dismiss threshold](../reference/configuration#dismissthreshold) dismisses the sheet.
+`TrueSheet` uses CSS scroll snap for touch, wheel, and trackpad gestures. The browser moves the sheet itself, so a drag stays smooth while your app is busy. On desktop, drag the [`grabber`](../reference/configuration#grabber) with the mouse or scroll with a wheel or trackpad. The mouse can still select text in the content, and without a grabber it can't drag the sheet. The sheet follows your fingers on a trackpad and snaps to a detent when you lift them. One step of a mouse wheel moves it one detent up or down. At the lowest detent, a downward pull past the [dismiss threshold](../reference/configuration#dismissthreshold) dismisses the sheet.
 
 The sheet stops at its largest detent and, when dismissal is disabled, at its lowest detent. Touch drags past them bounce back in browsers that support it, like Safari.
 
@@ -83,7 +83,7 @@ Use the `detached` prop to render the sheet as a floating card, not attached to 
 
 ## Views That Follow the Sheet
 
-During a touch drag, the browser moves the sheet before your code hears about it. A view that you move from [`onPositionChange`](../reference/events#onpositionchange) or [`animatedPosition`](reanimated#available-values), such as a floating button, trails the sheet by about a frame. The gap grows on a fast drag or a busy page. It only shows while the sheet scrolls. At rest, the view lines up.
+During a touch drag or a trackpad gesture, the browser moves the sheet before your code hears about it. A view that you move from [`onPositionChange`](../reference/events#onpositionchange) or [`animatedPosition`](reanimated#available-values), such as a floating button, trails the sheet by about a frame. The gap grows on a fast drag or a busy page. It only shows while the sheet scrolls. At rest, the view lines up.
 
 This is a limitation of native scrolling on the web, not something `TrueSheet` can fix from JavaScript. For most views it's hard to notice. If it matters in your app, let the browser move the view too, with a [`ScrollTimeline`](https://developer.mozilla.org/en-US/docs/Web/API/ScrollTimeline).
 
@@ -176,6 +176,7 @@ const styles = StyleSheet.create({
 
 - `getTranslateY` must depend only on the position. It runs once per step when the drag starts, not on every frame.
 - The view needs a `transform` with only `translateY`. The helper replaces the whole `transform` during the drag.
+- Trackpad gestures keep the lag, because they don't fire `onDragBegin`.
 - Browsers without `ScrollTimeline` keep the lag, and so does Safari while the sheet bounces past its first or last detent.
 
 :::warning

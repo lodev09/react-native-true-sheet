@@ -48,8 +48,15 @@ export const drawerStyles = /* css */ `
   scroll-snap-stop: always;
 }
 
-[data-truesheet-snapping='hold'] > [data-truesheet-snap='near'] {
+[data-truesheet-snapping='hold'] > [data-truesheet-snap='near'],
+[data-truesheet-snapping='exit'] > [data-truesheet-snap],
+[data-truesheet-snap='exit'] {
   scroll-snap-align: none;
+}
+
+[data-truesheet-snapping='exit'] > [data-truesheet-snap='exit'] {
+  top: 0;
+  scroll-snap-align: start;
 }
 
 [data-truesheet-scroll='live']::after {

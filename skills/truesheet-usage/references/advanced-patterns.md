@@ -296,7 +296,7 @@ function AnimatedBackdrop() {
 
 ## Web
 
-Touch uses CSS scroll snap, so the browser moves the sheet even while JS is busy. A mouse drags the sheet only by its `grabber`, so text in the content stays selectable. Wheel and trackpad gestures move one detent at a time. At the lowest detent, `dismissThreshold` controls how far to pull down to dismiss. The sheet stops at the largest detent and at a locked sheet's lowest detent. Safari bounces touch drags past them. Pass `scrollableRef` so a swipe expands the sheet before scrolling the list.
+Touch, wheel, and trackpad gestures use CSS scroll snap, so the browser moves the sheet even while JS is busy. A mouse drags the sheet only by its `grabber`, so text in the content stays selectable. On a trackpad, the sheet follows the fingers and snaps when they lift. A mouse wheel step moves it one detent. At the lowest detent, `dismissThreshold` controls how far to pull down to dismiss. The sheet stops at the largest detent and at a locked sheet's lowest detent. Safari bounces touch drags past them. Pass `scrollableRef` so a swipe expands the sheet before scrolling the list.
 
 ### Installation
 
@@ -341,7 +341,7 @@ await dismiss('my-sheet')
 
 ### Views that follow the sheet
 
-Known limitation: during a touch drag, a view moved from `onPositionChange` or `animatedPosition` trails the sheet by about a frame, because the browser scrolls the sheet before JS hears about it. No prop changes this. For most views, leave it.
+Known limitation: during a touch drag or a trackpad gesture, a view moved from `onPositionChange` or `animatedPosition` trails the sheet by about a frame, because the browser scrolls the sheet before JS hears about it. No prop changes this. For most views, leave it.
 
 If it matters, copy the `followSheet` helper from the [web guide](https://sheet.lodev09.com/guides/web#views-that-follow-the-sheet) into the app. It moves the view with a `ScrollTimeline` during the drag. Keep the animated style as the base:
 
