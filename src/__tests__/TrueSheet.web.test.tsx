@@ -6,6 +6,7 @@ import { TrueSheetProvider, useTrueSheet } from '../TrueSheetProvider.web';
 import type { SheetDetent, TrueSheetMethods, TrueSheetStaticMethods } from '../TrueSheet.types';
 import { Drawer } from '../web/drawer';
 import { useIsHydrated } from '../web/hydration';
+import { useKeyboardViewport } from '../web/keyboard';
 
 jest.mock('../web/drawer', () => {
   const React = require('react');
@@ -20,6 +21,11 @@ jest.mock('../web/drawer', () => {
 });
 
 jest.mock('../web/hydration', () => ({ useIsHydrated: jest.fn(() => true) }));
+
+jest.mock('../web/keyboard', () => ({
+  useKeyboardViewport: jest.fn(),
+  revealFocusedElement: jest.fn(),
+}));
 
 jest.mock('../web/layout', () => ({
   observeSheetLayout: () => ({ disconnect: jest.fn() }),
@@ -91,6 +97,54 @@ describe('web detent position', () => {
       expect(onDidPresent.mock.calls[0]![0].nativeEvent.position).toBe(1798 / 3);
     } finally {
       scale.mockRestore();
+    }
+  });
+
+  it('reports a whole index when the drawer rests a fraction of a pixel off its detent', () => {
+    const sheet = setup();
+    const onPositionChange = jest.fn();
+    sheet.rerender(<TrueSheet {...sheet.props} onPositionChange={onPositionChange} />);
+    const info = (position: number) => {
+      sheet.move(position);
+      const { index, detent } = onPositionChange.mock.lastCall![0].nativeEvent;
+      return [index, detent];
+    };
+    expect(info(900.6)).toEqual([0, 0.1]);
+    expect(info(600.6)).toEqual([1, 0.4]);
+    expect(info(599.7)).toEqual([1, 0.4]);
+    expect(info(0.6)).toEqual([2, 1]);
+    expect(info(750)[0]).toBeCloseTo(0.5);
+    expect(info(950)[0]).toBeCloseTo(-0.05);
+  });
+
+  it('measures detents from a visual viewport panned by the keyboard', () => {
+    // The 0.4 detent keeps its 400 height, so it rests 200 below the panned viewport's top
+    const viewport = { top: 50, height: 600, layoutHeight: 1000 };
+    jest.mocked(useKeyboardViewport).mockReturnValue(viewport);
+    try {
+      const sheet = setup();
+      const onPositionChange = jest.fn();
+      const onDetentChange = jest.fn();
+      sheet.rerender(<TrueSheet {...sheet.props} {...{ onPositionChange, onDetentChange }} />);
+      act(() => jest.runOnlyPendingTimers());
+      fire(() => sheet.ref.current!.resize(1));
+      expect(onDetentChange.mock.lastCall![0].nativeEvent).toMatchObject({
+        index: 1,
+        position: 250,
+      });
+      sheet.move(250);
+      expect(onPositionChange.mock.lastCall![0].nativeEvent).toMatchObject({
+        index: 1,
+        position: 250,
+      });
+      expect(sheet.color()).toBe('#123456');
+      // The background changes at 150, halfway between the detents at 250 and 50
+      sheet.move(160);
+      expect(sheet.color()).toBe('#123456');
+      sheet.move(140);
+      expect(sheet.color()).toBe('#abcdef');
+    } finally {
+      jest.mocked(useKeyboardViewport).mockReset();
     }
   });
 });

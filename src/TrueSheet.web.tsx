@@ -623,11 +623,15 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
           DEFAULT_PEEK_HEIGHT
         : inputs.peekHeight;
 
-    return getDetentGeometry(validDetentsRef.current, window.innerHeight, {
-      ...inputs,
-      peekHeight: livePeekHeight,
-      contentHeight: naturalHeightRef.current,
-    });
+    return {
+      ...getDetentGeometry(validDetentsRef.current, window.innerHeight, {
+        ...inputs,
+        peekHeight: livePeekHeight,
+        contentHeight: naturalHeightRef.current,
+      }),
+      // Positions are relative to the wrapper, which a panned visual viewport moves down.
+      wrapperTop: inputs.keyboardViewport?.top ?? 0,
+    };
   }, []);
 
   // Detent info for lifecycle events. Position/detent come from the active
@@ -640,11 +644,11 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     (live = false): DetentInfoEventPayload => {
       const snap = activeSnapPointRef.current;
       const index = snap != null ? validDetentsRef.current.indexOf(snap) : -1;
-      const { windowH, positions, values } = computeDetentGeometry();
-      const target = index >= 0 ? positions[index] : undefined;
+      const { windowH, positions, values, wrapperTop } = computeDetentGeometry();
+      const target = wrapperTop + (positions[index] ?? windowH);
       const position = live
-        ? (drawerContentRef.current?.getBoundingClientRect().top ?? target ?? windowH)
-        : (target ?? windowH);
+        ? (drawerContentRef.current?.getBoundingClientRect().top ?? target)
+        : target;
       return { index, position, detent: index >= 0 ? (values[index] ?? 0) : 0 };
     },
     [computeDetentGeometry]
@@ -654,19 +658,21 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   // top-Y so continuous position updates (drag, animation) carry smooth values
   // between detent boundaries.
   const interpolateFromPosition = useCallback(
-    (position: number): { index: number; detent: number } => {
-      const { windowH, positions, values } = computeDetentGeometry();
+    (viewportPosition: number): { index: number; detent: number } => {
+      const { windowH, positions, values, wrapperTop } = computeDetentGeometry();
+      const position = viewportPosition - wrapperTop;
       const count = positions.length;
       if (count === 0) return { index: -1, detent: 0 };
 
-      // Absorb subpixel drift from getBoundingClientRect so at-rest positions
-      // don't sneak into the below-first branch and emit near-zero negatives
-      // like `-1e-8` (which render as "-1" via JS scientific-notation toString).
-      const epsilon = 0.5;
+      // Absorb subpixel drift so a sheet at rest reports its exact detent. Browsers round
+      // `innerHeight`, so the drawer can rest a fraction of a pixel off its detent.
+      const resting = positions.findIndex((pos) => Math.abs(pos - position) < 1);
+      if (resting >= 0) return { index: resting, detent: values[resting]! };
+
       const firstPos = positions[0]!;
       const lastPos = positions[count - 1]!;
 
-      if (position > firstPos + epsilon) {
+      if (position > firstPos) {
         // Two ranges: index spans the full animation (windowH of wrapper
         // travel) so it's smooth for driving dependent animations end-to-end;
         // detent tracks the sheet's visible-height ratio (windowH - firstPos)
@@ -714,10 +720,10 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     (position: number) => {
       const { index, detent } = interpolateFromPosition(position);
       if (isOpenRef.current && !isPresentingRef.current) {
-        const { effectiveH, positions } = computeDetentGeometry();
+        const { effectiveH, positions, wrapperTop } = computeDetentGeometry();
         setDisplayedBackgroundIndex((current) =>
           getDetentBackgroundIndex(
-            effectiveH - position,
+            effectiveH - (position - wrapperTop),
             positions.map((top) => effectiveH - top),
             current
           )
