@@ -39,10 +39,12 @@ export function useSheetScroll(
   const controls = useRef<{
     place: (animate: boolean) => void;
     follow: () => boolean;
+    leave: () => void;
     isShown: () => boolean;
   } | null>(null);
   const placed = useRef<DrawerState | null>(null);
-  const { open, index, gap, keyboardViewport, contentHeight, peekHeight, snapPoints } = state;
+  const { open, index, gap, shadowSize, keyboardViewport, contentHeight, peekHeight, snapPoints } =
+    state;
 
   useLayoutEffect(() => {
     current.current = { state, geometry };
@@ -75,6 +77,8 @@ export function useSheetScroll(
     let touch: { x: number; y: number; offset: number; inner: boolean } | undefined;
     let mouse: { y: number; last: number; offset: number } | undefined;
     let motion = { offset: 0, time: 0, velocity: 0 };
+    // Where the sheet was when it closed
+    let left = 0;
     let wheel: { inner: boolean; pull: number; done: boolean } | undefined;
 
     const isBusy = () => Boolean(touch || mouse || wheel || scrolling);
@@ -290,7 +294,12 @@ export function useSheetScroll(
         state: { open: isOpen, draggable, index: active, onDrag, dismissThreshold },
         geometry: { points },
       } = current.current;
-      if (!isOpen || wheel) return;
+      if (!isOpen) {
+        // A fling can go on for a frame
+        scroller.scrollTop = left;
+        return;
+      }
+      if (wheel) return;
       const rest = points[active]!;
       const moved = Math.abs(scroller.scrollTop - rest) > 1;
       if (!draggable) {
@@ -478,6 +487,9 @@ export function useSheetScroll(
         if (isBusy()) update();
         return isBusy();
       },
+      leave: () => {
+        left = scroller.scrollTop;
+      },
       isShown: () => shown,
     };
     startTracking();
@@ -497,7 +509,16 @@ export function useSheetScroll(
     if (!scroller) return;
     const previous = placed.current;
     placed.current = open ? state : null;
-    if (!open) return;
+    // The sheet enters and exits over its revealed height. A longer way would rush a short sheet.
+    const setTravel = () => {
+      const travel = scroller.scrollTop + origin + shadowSize;
+      scroller.parentElement!.style.setProperty('--sheet-travel', `${travel}px`);
+    };
+    if (!open) {
+      controls.current!.leave();
+      setTravel();
+      return;
+    }
     const moved = previous != null && previous.index !== index;
     // The browser's toolbar or the content can resize mid-gesture. Settling catches up with it.
     if (previous && !moved && controls.current!.follow()) return;
@@ -511,5 +532,6 @@ export function useSheetScroll(
         (detent === 'auto' && previous.contentHeight !== contentHeight) ||
         (detent === 'peek' && previous.peekHeight !== peekHeight));
     controls.current!.place(moved || resized);
+    if (!previous || !controls.current!.isShown()) setTravel();
   }, [scroller, open, index, layoutKey, keyboardViewport]);
 }

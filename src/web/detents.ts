@@ -56,19 +56,8 @@ export function interpolateDetent(
   const lastPos = positions[count - 1]!;
 
   if (position > firstPos) {
-    // Two ranges: index spans the full animation (windowH of wrapper
-    // travel) so it's smooth for driving dependent animations end-to-end;
-    // detent tracks the sheet's visible-height ratio (windowH - firstPos)
-    // so its 0–values[0] fade has fine resolution while the sheet is still
-    // in view. Both clamp to keep outputs in [-1, 0].
-    const indexRaw = (position - firstPos) / windowH;
-    const detentRaw = (position - firstPos) / Math.max(1, windowH - firstPos);
-    const indexProgress = Math.max(0, Math.min(1, indexRaw));
-    const detentProgress = Math.max(0, Math.min(1, detentRaw));
-    return {
-      index: -indexProgress,
-      detent: Math.max(0, values[0]! * (1 - detentProgress)),
-    };
+    const progress = Math.min(1, (position - firstPos) / Math.max(1, windowH - firstPos));
+    return { index: -progress, detent: values[0]! * (1 - progress) };
   }
 
   if (count === 1) return { index: 0, detent: values[0]! };

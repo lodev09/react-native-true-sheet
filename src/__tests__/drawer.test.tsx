@@ -1,7 +1,7 @@
 import { act, render, renderHook } from '@testing-library/react-native';
 import { PixelRatio } from 'react-native';
 import { Drawer, type DrawerState } from '../web/drawer';
-import { closestIndex, getDetentGeometry, nextIndex } from '../web/detents';
+import { closestIndex, getDetentGeometry, interpolateDetent, nextIndex } from '../web/detents';
 import { useIsHydrated } from '../web/hydration';
 import { useKeyboardViewport } from '../web/keyboard';
 import { useSheetScroll } from '../web/scroll';
@@ -91,6 +91,13 @@ describe('web detent geometry', () => {
     expect(nextIndex([300, 600, 600, 1000], 2, -1)).toBe(0);
     expect(nextIndex([300, 600], 1, 1)).toBe(1);
     expect(nextIndex([600, 300, 1000], 1, 1)).toBe(0);
+  });
+
+  it('runs to -1 between the lowest detent and the bottom edge, like native', () => {
+    const geometry = getDetentGeometry([0.4, 1], 1000, options);
+    expect(interpolateDetent(geometry, 800)).toEqual({ index: -0.5, detent: 0.2 });
+    expect(interpolateDetent(geometry, 1000)).toEqual({ index: -1, detent: 0 });
+    expect(interpolateDetent(geometry, 1016)).toEqual({ index: -1, detent: 0 });
   });
 
   it('rounds toward the larger sheet without dropping an exact device pixel', () => {
@@ -274,7 +281,12 @@ describe('web scroll snapping', () => {
       slide.running = true;
       return { cancel: () => Object.assign(slide, { y: 0, running: false }) };
     });
-    const node = { addEventListener: listen(events), getAnimations: (): object[] => [] };
+    const wrapperStyle = { setProperty: jest.fn() };
+    const node = {
+      addEventListener: listen(events),
+      getAnimations: (): object[] => [],
+      style: wrapperStyle,
+    };
     const touched = {
       events: {} as Events,
       addEventListener: (name: string, handler: (event: object) => void) =>
@@ -373,6 +385,7 @@ describe('web scroll snapping', () => {
     const helpers = { fire, lift, scrollTo, wheel, idle };
     return {
       scroller,
+      wrapperStyle,
       drawer,
       body,
       footer,
@@ -405,6 +418,32 @@ describe('web scroll snapping', () => {
     resize(390);
     expect(scroller.scrollTop).toBe(390);
     expect(slideOf(drawer)).toEqual(['0 90px', '0 0']);
+  });
+
+  it('enters and exits over the revealed height', () => {
+    const { scroller, wrapperStyle, state, rerender, scrollTo } = setup({
+      ...drawerState(),
+      snapPoints: ['auto', 0.6, 1],
+      activeSnapPoint: 'auto',
+      gap: 20,
+      shadowSize: 10,
+    });
+    const travel = () => wrapperStyle.setProperty.mock.lastCall;
+    expect(travel()).toEqual(['--sheet-travel', '330px']);
+    rerender({ ...state, contentHeight: 400 });
+    expect(travel()).toEqual(['--sheet-travel', '430px']);
+
+    // Changing it during the entrance would make the sheet jump
+    act(() => jest.advanceTimersByTime(16));
+    rerender({ ...state, contentHeight: 500 });
+    expect(travel()).toEqual(['--sheet-travel', '430px']);
+
+    scrollTo(200);
+    rerender({ ...state, contentHeight: 500, open: false });
+    expect(travel()).toEqual(['--sheet-travel', '210px']);
+    // The fling that dismissed it goes on for a frame
+    scrollTo(180);
+    expect(scroller.scrollTop).toBe(200);
   });
 
   it('keeps sliding when only the height of another detent changes', () => {

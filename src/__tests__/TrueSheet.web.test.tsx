@@ -125,7 +125,7 @@ describe('web detent position', () => {
     expect(info(599.7)).toEqual([1, 0.4]);
     expect(info(0.6)).toEqual([2, 1]);
     expect(info(750)[0]).toBeCloseTo(0.5);
-    expect(info(950)[0]).toBeCloseTo(-0.05);
+    expect(info(950)[0]).toBeCloseTo(-0.5);
   });
 
   it('measures detents from a visual viewport panned by the keyboard', () => {

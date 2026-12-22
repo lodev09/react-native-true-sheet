@@ -140,7 +140,7 @@ export const drawerStyles = /* css */ `
 
 @keyframes truesheet-enter {
   from {
-    transform: translateY(100%);
+    transform: translateY(var(--sheet-travel, 100%));
   }
 }
 @keyframes truesheet-exit {
@@ -148,7 +148,7 @@ export const drawerStyles = /* css */ `
     transform: var(--sheet-exit-from, none);
   }
   to {
-    transform: translateY(100%);
+    transform: translateY(var(--sheet-travel, 100%));
   }
 }
 @keyframes truesheet-fade-in {
