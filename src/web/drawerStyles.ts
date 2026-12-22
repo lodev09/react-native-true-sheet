@@ -173,10 +173,6 @@ export const drawerStyles = /* css */ `
   [data-truesheet-handle] {
     cursor: grab;
   }
-  [data-truesheet-drawer] {
-    -webkit-user-select: none;
-    user-select: none;
-  }
 }
 `;
 

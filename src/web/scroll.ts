@@ -25,28 +25,10 @@ export interface ScrollGeometry {
   dismissDistance: number;
 }
 
-const getUserSelect = (element: Element) => {
-  const { userSelect, webkitUserSelect } = getComputedStyle(element);
-  return userSelect || webkitUserSelect;
-};
-
-// Text that opts back into selection, like `<Text selectable>`. Not every browser
-// inherits `user-select`, so 'auto' defers to the parent.
-const isSelectable = (pressed: Element, drawer: Element) => {
-  if (!drawer.contains(pressed)) return false;
-  let element = pressed;
-  while (element !== drawer && getUserSelect(element) === 'auto') {
-    element = element.parentElement!;
-  }
-  if (element === drawer) return false;
-  const value = getUserSelect(element);
-  return value !== 'none' && value !== getUserSelect(drawer);
-};
-
 /**
  * The sheet is the scroller's content and its detents are snap points, so the browser moves it
  * without waiting for the main thread. This follows the scroll offset with everything that can be
- * a frame late, and moves the sheet itself only for mouse drags, wheels, and `resize()`.
+ * a frame late, and moves the sheet itself only for handle drags, wheels, and `resize()`.
  */
 export function useSheetScroll(
   scroller: HTMLDivElement | null,
@@ -83,7 +65,7 @@ export function useSheetScroll(
     let deliberate = false;
     let suppressClick = false;
     let touch: { x: number; y: number; offset: number; inner: boolean } | undefined;
-    let mouse: { x: number; y: number; last: number; offset: number } | undefined;
+    let mouse: { y: number; last: number; offset: number } | undefined;
     let motion = { offset: 0, time: 0, velocity: 0 };
     let wheel: { inner: boolean; pull: number; done: boolean } | undefined;
 
@@ -332,36 +314,20 @@ export function useSheetScroll(
       if (release(event.timeStamp) != null) scheduleSettle();
     };
 
-    // Desktop browsers don't pan overflow containers on a mouse drag.
+    // Desktop browsers don't pan overflow containers on a mouse drag. Only the handle does, so the
+    // content keeps its own mouse gestures, like selecting text.
     const startMouse = (event: PointerEvent) => {
       suppressClick = false;
-      if (
-        event.defaultPrevented ||
-        event.pointerType !== 'mouse' ||
-        event.button !== 0 ||
-        !current.current.state.draggable
-      )
+      if (event.pointerType !== 'mouse' || event.button !== 0 || !current.current.state.draggable)
         return;
-      const pressed = event.target as HTMLElement;
-      const field = pressed.closest(EDITABLE);
-      if (field || isSelectable(pressed, drawer)) {
-        // A native select's popup can swallow the release that clears this.
-        if (field?.tagName !== 'SELECT') scroller.setAttribute('data-truesheet-selecting', '');
+      if (!(event.target as Element).closest('[data-truesheet-handle]')) {
+        // Selecting text past the edge would scroll the sheet
+        scroller.setAttribute('data-truesheet-selecting', '');
         return;
       }
-      // A press on an inner scrollbar, between the padding and border edges. Presses outside
-      // the box, like on the handle's enlarged hit area, still drag.
-      const { offsetX, offsetY } = event;
-      if (
-        pressed.clientWidth &&
-        ((offsetX > pressed.clientWidth && offsetX < pressed.offsetWidth) ||
-          (offsetY > pressed.clientHeight && offsetY < pressed.offsetHeight))
-      )
-        return;
-      const { clientX: x, clientY: y } = event;
-      mouse = { x, y, last: y, offset: 0 };
+      const { clientY: y } = event;
+      mouse = { y, last: y, offset: 0 };
     };
-    // WebKit autoscrolls during selection outside the viewport.
     const onSelectStart = (event: Event) => {
       if (mouse) event.preventDefault();
     };
@@ -372,14 +338,7 @@ export function useSheetScroll(
       const y = Math.max(0, Math.min(event.clientY, window.innerHeight));
       const starts = !suppressClick;
       if (starts) {
-        const dx = Math.abs(event.clientX - mouse.x);
-        const dy = Math.abs(y - mouse.y);
-        if (dy < 4 && dx < 4) return;
-        // Leave horizontal drags and pointers already captured to the content
-        if (dx > dy || (event.target as Element).hasPointerCapture(event.pointerId)) {
-          mouse = undefined;
-          return;
-        }
+        if (Math.abs(y - mouse.y) < 4) return;
         suppressClick = true;
         scroller.setAttribute('data-truesheet-snapping', 'off');
         scroller.setPointerCapture(event.pointerId);
@@ -391,7 +350,7 @@ export function useSheetScroll(
       scroller.scrollTop = mouse.offset + mouse.y - y;
       if (starts) startMotion(event.timeStamp);
     };
-    const endMouse = (event: MouseEvent) => {
+    const endMouse = (event: PointerEvent) => {
       scroller.removeAttribute('data-truesheet-selecting');
       if (!mouse) return;
       const { offset, y, last } = mouse;
@@ -478,7 +437,6 @@ export function useSheetScroll(
     window.addEventListener('pointerup', endMouse, { signal });
     window.addEventListener('pointercancel', endMouse, { signal });
     scroller.addEventListener('click', onClick, { capture: true, signal });
-    scroller.addEventListener('contextmenu', endMouse, { signal });
     // On the window, after the content's React handlers have had the key.
     window.addEventListener('keydown', onKeyDown, { signal });
     wrapper.addEventListener('animationstart', onAnimationStart, { signal });

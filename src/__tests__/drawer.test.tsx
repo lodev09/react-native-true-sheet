@@ -248,18 +248,9 @@ describe('web drawer', () => {
 });
 
 describe('web scroll snapping', () => {
-  const mouseDown = {
-    pointerType: 'mouse',
-    button: 0,
-    clientX: 0,
-    target: { closest: () => null },
-  };
-  const mouseMove = {
-    buttons: 1,
-    clientX: 0,
-    pointerId: 1,
-    target: { hasPointerCapture: () => false },
-  };
+  // On the handle
+  const mouseDown = { pointerType: 'mouse', button: 0, target: { closest: () => ({}) } };
+  const mouseMove = { buttons: 1, pointerId: 1 };
 
   const { getComputedStyle } = global;
 
@@ -318,7 +309,6 @@ describe('web scroll snapping', () => {
       setPointerCapture: jest.fn(),
     };
     global.getComputedStyle = ((element: unknown) => ({
-      userSelect: 'none',
       overflowY: (element as { overflowY?: string }).overflowY ?? 'visible',
       translate: slide.y ? `0px ${slide.y}px` : 'none',
     })) as unknown as typeof getComputedStyle;
@@ -721,60 +711,33 @@ describe('web scroll snapping', () => {
     expect(drawer.getBoundingClientRect().top).toBe(390);
   });
 
-  it('blocks sheet autoscroll during text selection without capturing the field', () => {
+  it('drags from the handle only and keeps the sheet still while the content selects text', () => {
     const { scroller, fire } = setup();
-    fire('pointerdown', 0, { ...mouseDown, target: { closest: () => ({}) }, clientY: 700 });
+    const target = { closest: () => null };
+    fire('pointerdown', 0, { ...mouseDown, target, clientY: 700 });
     const preventDefault = jest.fn();
     fire('selectstart', 0, { preventDefault });
     expect(preventDefault).not.toHaveBeenCalled();
     expect(scroller.getAttribute('data-truesheet-selecting')).toBe('');
-    fire('pointermove', 50, { ...mouseMove, clientY: -30 });
+    fire('pointermove', 50, { ...mouseMove, clientY: 600 });
+    expect(scroller.scrollTop).toBe(300);
     expect(scroller.setPointerCapture).not.toHaveBeenCalled();
-    fire('pointercancel', 100);
+    fire('pointerup', 100);
     expect(scroller.getAttribute('data-truesheet-selecting')).toBeUndefined();
   });
 
-  it('leaves horizontal and captured mouse drags to the content', () => {
-    const { scroller, fire } = setup();
-    fire('pointerdown', 0, { ...mouseDown, clientX: 100, clientY: 700 });
-    fire('pointermove', 10, { ...mouseMove, clientX: 300, clientY: 705 });
-    fire('pointermove', 20, { ...mouseMove, clientX: 300, clientY: 600 });
-    expect(scroller.scrollTop).toBe(300);
-
-    fire('pointerdown', 30, { ...mouseDown, clientY: 700 });
-    fire('pointermove', 40, {
-      ...mouseMove,
-      clientY: 600,
-      target: { hasPointerCapture: () => true },
-    });
-    expect(scroller.scrollTop).toBe(300);
-    expect(scroller.setPointerCapture).not.toHaveBeenCalled();
-  });
-
-  it('drags from the handle hit area but not from an inner scrollbar', () => {
-    const { scroller, fire } = setup();
-    const box = { closest: () => null, clientWidth: 300, clientHeight: 400 };
-    fire('pointerdown', 0, {
-      ...mouseDown,
-      clientY: 700,
-      offsetX: 305,
-      offsetY: 10,
-      target: { ...box, offsetWidth: 310, offsetHeight: 400 },
-    });
-    fire('pointermove', 10, { ...mouseMove, clientY: 600 });
-    expect(scroller.scrollTop).toBe(300);
-    fire('pointerup', 20, { clientY: 600 });
-
-    const handle = { closest: () => null, clientWidth: 32, clientHeight: 4 };
-    fire('pointerdown', 30, {
-      ...mouseDown,
-      clientY: 700,
-      offsetX: 16,
-      offsetY: 20,
-      target: { ...handle, offsetWidth: 32, offsetHeight: 4 },
-    });
-    fire('pointermove', 40, { ...mouseMove, clientY: 600 });
-    expect(scroller.scrollTop).toBe(400);
+  it('leaves a click on the handle alone but swallows the one after a drag', () => {
+    const { fire } = setup();
+    const click = (clientY: number) => {
+      const stopPropagation = jest.fn();
+      fire('pointerdown', 0, { ...mouseDown, clientY: 700 });
+      fire('pointermove', 10, { ...mouseMove, clientY });
+      fire('pointerup', 20);
+      fire('click', 20, { stopPropagation });
+      return stopPropagation;
+    };
+    expect(click(702)).not.toHaveBeenCalled();
+    expect(click(680)).toHaveBeenCalled();
   });
 
   it('blocks keyboard scrolling of the sheet but not of fields or inner scroll views', () => {
@@ -809,37 +772,18 @@ describe('web scroll snapping', () => {
     expect(body.style.height).toBe('281.667px');
   });
 
-  it('leaves selectable text to the browser', () => {
+  // A context menu or native popup can swallow it
+  it('ends a mouse press when the release never arrives', () => {
     const { scroller, fire } = setup();
-    const text = { closest: () => null };
-    Object.assign(global, {
-      getComputedStyle: (element: unknown) => ({ userSelect: element === text ? 'text' : 'none' }),
-    });
-    fire('pointerdown', 0, { ...mouseDown, target: text, clientY: 700 });
-    const preventDefault = jest.fn();
-    fire('selectstart', 0, { preventDefault });
-    expect(preventDefault).not.toHaveBeenCalled();
-    fire('pointermove', 10, { ...mouseMove, clientY: 600 });
+    fire('pointerdown', 0, { ...mouseDown, clientY: 700 });
+    fire('pointermove', 10, { ...mouseMove, buttons: 0, clientY: 700 });
+    fire('pointermove', 20, { ...mouseMove, clientY: 600 });
     expect(scroller.scrollTop).toBe(300);
-  });
 
-  it('does not lock scrolling on a press on a native select', () => {
-    const { scroller, fire } = setup();
-    fire('pointerdown', 0, { ...mouseDown, target: { closest: () => ({ tagName: 'SELECT' }) } });
+    fire('pointerdown', 30, { ...mouseDown, target: { closest: () => null } });
+    fire('pointermove', 40, { ...mouseMove, buttons: 0 });
     expect(scroller.getAttribute('data-truesheet-selecting')).toBeUndefined();
   });
-
-  it.each(['contextmenu', 'pointermove'])(
-    'ends a mouse press on %s when the release never arrives',
-    (type) => {
-      const { scroller, fire } = setup();
-      fire('pointerdown', 0, { ...mouseDown, clientY: 700 });
-      fire(type, 10, { ...mouseMove, buttons: 0, clientY: 700 });
-      fire('pointermove', 20, { ...mouseMove, clientY: 600 });
-      expect(scroller.scrollTop).toBe(300);
-      expect(scroller.setPointerCapture).not.toHaveBeenCalled();
-    }
-  );
 
   it('keeps dragging until the last finger lifts', () => {
     const { touched, state, fire, lift, scrollTo } = setup();
