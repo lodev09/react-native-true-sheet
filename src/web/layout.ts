@@ -9,6 +9,20 @@ export const getVisibleHeight = (scrollable: HTMLElement) =>
   scrollable.offsetHeight +
   Math.min(0, Number.parseFloat(getComputedStyle(scrollable).marginBottom) || 0);
 
+// The list that fills the content down to its bottom edge
+function findList(content: HTMLElement | null) {
+  let node = content;
+  while (
+    node &&
+    !(node.firstElementChild && /auto|scroll/.test(getComputedStyle(node).overflowY))
+  ) {
+    node = node.lastElementChild as HTMLElement | null;
+  }
+  if (!node) return null;
+  const bottom = node.getBoundingClientRect().top + getVisibleHeight(node);
+  return Math.abs(bottom - content!.getBoundingClientRect().bottom) < 1 ? node : null;
+}
+
 interface SheetLayoutOptions {
   drawer: HTMLElement;
   layout: HTMLElement;
@@ -58,6 +72,7 @@ export function observeSheetLayout({
   let width = -1;
   let height = -1;
   let scroller: HTMLElement | null = null;
+  let list: HTMLElement | null = null;
   let originalPadding = '';
   let insetPadding = '';
   let appliedInset = 0;
@@ -142,10 +157,10 @@ export function observeSheetLayout({
   const measurementObserver = new ResizeObserver(measure);
   if (measurement) measurementObserver.observe(measurement);
 
-  const resetScroller = () => {
-    scroller?.removeAttribute('data-truesheet-scrollable');
-    if (scroller && scroller.style.paddingBottom === insetPadding) {
-      scroller.style.paddingBottom = originalPadding;
+  const resetList = () => {
+    list?.removeAttribute('data-truesheet-scrollable');
+    if (list && list.style.paddingBottom === insetPadding) {
+      list.style.paddingBottom = originalPadding;
     }
   };
 
@@ -154,17 +169,21 @@ export function observeSheetLayout({
     const nextScroller = getScrollable();
     if (nextScroller !== scroller) {
       contentChanged = true;
-      resetScroller();
       scroller = nextScroller;
-      scroller?.setAttribute('data-truesheet-scrollable', '');
+    }
+    const nextList = scroller ?? findList(getContent());
+    if (nextList !== list) {
+      resetList();
+      list = nextList;
+      list?.setAttribute('data-truesheet-scrollable', '');
       insetPadding = '';
     }
-    if (scroller && (!insetPadding || scroller.style.paddingBottom !== insetPadding)) {
-      originalPadding = scroller.style.paddingBottom;
-      const base = getComputedStyle(scroller).paddingBottom;
+    if (list && (!insetPadding || list.style.paddingBottom !== insetPadding)) {
+      originalPadding = list.style.paddingBottom;
+      const base = getComputedStyle(list).paddingBottom;
       insetPadding = `calc(${base} + var(${FOOTER_INSET}, 0px) + var(${BLEED}, 0px))`;
-      scroller.style.paddingBottom = insetPadding;
-      insetPadding = scroller.style.paddingBottom;
+      list.style.paddingBottom = insetPadding;
+      insetPadding = list.style.paddingBottom;
     }
 
     const nodes = new Set<Element>([layout]);
@@ -230,7 +249,7 @@ export function observeSheetLayout({
       mutationObserver.disconnect();
       resizeObserver.disconnect();
       measurementObserver.disconnect();
-      resetScroller();
+      resetList();
       layout.style.removeProperty(FOOTER_INSET);
       measurement?.remove();
     },

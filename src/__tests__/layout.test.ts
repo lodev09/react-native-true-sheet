@@ -35,6 +35,7 @@ beforeEach(() => {
       offsetHeight: 0,
       style: { setProperty: jest.fn() },
       setAttribute: jest.fn(),
+      remove: jest.fn(),
       replaceChildren: (next: MockTree) => {
         copy = next;
       },
@@ -56,7 +57,10 @@ beforeEach(() => {
 function observeContent(content: MockTree, scroller: HTMLElement | null = null) {
   return observeSheetLayout({
     drawer: { appendChild: jest.fn() } as unknown as HTMLElement,
-    layout: { clientWidth: 390, style: { setProperty: jest.fn() } } as unknown as HTMLElement,
+    layout: {
+      clientWidth: 390,
+      style: { setProperty: jest.fn(), removeProperty: jest.fn() },
+    } as unknown as HTMLElement,
     getContent: () => content as unknown as HTMLElement,
     getHeader: () => null,
     getFooter: () => null,
@@ -142,5 +146,49 @@ describe('web content measurement', () => {
     const measured = measureIframe(iframe({ srcdoc: '<p></p>' }, 357));
 
     expect(measured.style).toEqual({});
+  });
+});
+
+describe('web list detection', () => {
+  const element = (overflowY: string, bottom: number, child: object | null = null) => ({
+    ...tree([]),
+    overflowY,
+    offsetHeight: bottom,
+    firstElementChild: child,
+    lastElementChild: child,
+    getBoundingClientRect: () => ({ top: 0, bottom }),
+    setAttribute: jest.fn(),
+    removeAttribute: jest.fn(),
+    style: { paddingBottom: '' },
+  });
+  const rows = element('visible', 900);
+
+  beforeEach(() => {
+    global.getComputedStyle = ((node: { overflowY: string }) => ({
+      overflowY: node.overflowY,
+      paddingBottom: '8px',
+      marginBottom: '0px',
+    })) as unknown as typeof getComputedStyle;
+  });
+
+  it('extends a scroll view without a `scrollableRef`, and restores it', () => {
+    const list = element('auto', 400, rows);
+    const content = element('visible', 400, element('visible', 400, list));
+    const observer = observeContent(content);
+    expect(list.setAttribute).toHaveBeenCalledWith('data-truesheet-scrollable', '');
+    expect(list.style.paddingBottom).toContain('calc(8px + ');
+    observer.disconnect();
+    expect(list.removeAttribute).toHaveBeenCalledWith('data-truesheet-scrollable');
+    expect(list.style.paddingBottom).toBe('');
+  });
+
+  it.each([
+    { name: 'a list above the bottom edge', node: element('auto', 380, rows) },
+    { name: 'a text area', node: element('auto', 400) },
+    { name: 'content that does not scroll', node: element('visible', 400, rows) },
+  ])('leaves $name alone', ({ node }) => {
+    observeContent(element('visible', 400, node));
+    expect(node.setAttribute).not.toHaveBeenCalled();
+    expect(node.style.paddingBottom).toBe('');
   });
 });
