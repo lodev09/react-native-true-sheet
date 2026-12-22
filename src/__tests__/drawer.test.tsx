@@ -285,10 +285,16 @@ describe('web scroll snapping', () => {
     const body = { style: { height: '' } };
     const footer = {
       // Where the footer's bottom edge stops following the bottom of the screen
-      parentElement: { top: '300px' },
+      lowest: 300,
+      getBoundingClientRect: () => ({
+        top:
+          drawer.getBoundingClientRect().top +
+          Math.max(footer.lowest, origin + scroller.scrollTop - state.gap),
+      }),
       animate: jest.fn((_: { translate: string[] }) => ({ cancel: jest.fn() })),
     };
     const drawer = {
+      style: { minHeight: '' },
       contains: () => true,
       animate,
       getAnimations: () => (slide.running ? [{ playState: 'running' }] : []),
@@ -314,7 +320,6 @@ describe('web scroll snapping', () => {
     };
     global.getComputedStyle = ((element: unknown) => ({
       overflowY: (element as { overflowY?: string }).overflowY ?? 'visible',
-      top: (element as { top?: string }).top,
       translate: slide.y ? `0px ${slide.y}px` : 'none',
     })) as unknown as typeof getComputedStyle;
     const overlay = { style: { opacity: '' } };
@@ -535,13 +540,39 @@ describe('web scroll snapping', () => {
 
   it('slides a footer in from below when the lowest detent has no room for it', () => {
     const { footer, state, slide, rerender } = setup();
-    footer.parentElement.top = '364px';
+    footer.lowest = 364;
+    act(() => jest.advanceTimersByTime(16));
     rerender({ ...state, index: 2 });
     expect(slideOf(footer)).toEqual(['0 -636px', '0 0']);
     slide.running = false;
     act(() => jest.advanceTimersByTime(16));
     rerender({ ...state, index: 0 });
     expect(slideOf(footer)).toEqual(['0 636px', '0 0']);
+  });
+
+  it.each([
+    { change: 'grows', to: 390 },
+    { change: 'shrinks', to: 210 },
+  ])('keeps the bottom edge and footer in place while the content $change', ({ to }) => {
+    const { scroller, drawer, footer, slide, state, rerender } = setup({
+      ...drawerState(),
+      snapPoints: ['auto'],
+      activeSnapPoint: 'auto',
+      gap: 16,
+    });
+    act(() => jest.advanceTimersByTime(16));
+    footer.lowest = to;
+    rerender({ ...state, contentHeight: to });
+    expect(slideOf(drawer)).toEqual([`0 ${to - 300}px`, '0 0']);
+    expect(slideOf(footer)).toEqual([`0 ${300 - to}px`, '0 0']);
+    slide.y = to - 300;
+    act(() => jest.advanceTimersByTime(16));
+    expect(drawer.style.minHeight).toBe('300px');
+    expect(scroller.getAttribute('data-truesheet-raised')).toBe('');
+    Object.assign(slide, { y: 0, running: false });
+    act(() => jest.advanceTimersByTime(16));
+    expect(drawer.style.minHeight).toBe('');
+    expect(scroller.getAttribute('data-truesheet-raised')).toBeUndefined();
   });
 
   it('gives a detached sheet its full height from the first frame of a slide', () => {

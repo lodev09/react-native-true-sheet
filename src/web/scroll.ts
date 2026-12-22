@@ -59,6 +59,11 @@ export function useSheetScroll(
     let position = NaN;
     let reveal = 0;
     let slides: Animation[] = [];
+    // The sheet's bottom edge and its footer's, measured from its top
+    let edge = 0;
+    let footerEdge: number | undefined;
+    // Where the bottom edge was when the slide started
+    let slideEdge = Infinity;
     // The user's scroll, momentum included
     let scrolling = false;
     let dragging = false;
@@ -81,6 +86,14 @@ export function useSheetScroll(
       return false;
     };
 
+    const getFooter = () => drawer.querySelector('[data-truesheet-footer]');
+    const getFooterEdge = () => {
+      const footer = getFooter();
+      return footer
+        ? footer.getBoundingClientRect().top - drawer.getBoundingClientRect().top
+        : undefined;
+    };
+
     const update = (resting = false) => {
       const {
         state: { open: isOpen, onPositionChange, ...props },
@@ -101,14 +114,21 @@ export function useSheetScroll(
       }
       if (!isOpen || !scroller.clientHeight) return;
 
+      if (!slides.length) slideEdge = Infinity;
+      footerEdge = getFooterEdge();
       reveal = offset + origin - slide;
       const lowest = origin + Math.min(...points);
       const highest = origin + Math.max(...points);
       const height = Math.max(lowest, Math.min(highest, reveal)) - props.gap;
       body.style.height = `${height}px`;
 
+      // When the content resizes the sheet, it slides from its old bottom edge to the new one
+      const floor = Math.min(lowest, slideEdge);
+      edge = Math.max(floor, reveal);
+      drawer.style.minHeight = slides.length ? `${edge - props.gap}px` : '';
+
       // From the first frame of a slide, as the footer needs the full height to rest at the bottom
-      const raised = props.gap > 0 && Math.max(reveal, offset + origin) > lowest + 1;
+      const raised = props.gap > 0 && Math.max(reveal, offset + origin) > floor + 1;
       scroller.toggleAttribute('data-truesheet-raised', raised);
       // Not on touch: resizing a list as it's touched moves its indicator, and can stop Safari from
       // scrolling it
@@ -162,13 +182,12 @@ export function useSheetScroll(
             // Without the fill, the sheet can flash at the end position before the first frame
             { duration: SHEET_DURATION, easing: SHEET_EASING, fill: 'backwards' }
           );
-        slides = [slideFrom(drawer, to - from)];
+        slideEdge = edge;
         // The footer stays at the bottom edge while the sheet slides under it
-        const footer = drawer.querySelector('[data-truesheet-footer]');
-        if (footer) {
-          const lowest = parseFloat(getComputedStyle(footer.parentElement!).top) + props.state.gap;
-          slides.push(slideFrom(footer, Math.max(lowest, from) - Math.max(lowest, to)));
-        }
+        const footerDistance =
+          footerEdge == null ? 0 : footerEdge - (getFooterEdge() ?? footerEdge);
+        slides = [slideFrom(drawer, to - from)];
+        if (footerDistance) slides.push(slideFrom(getFooter()!, footerDistance));
         startTracking();
       }
       update(!slides.length && !isBusy());
