@@ -35,7 +35,7 @@ interface SheetLayoutOptions {
   footerInsetAdjustment: boolean;
   measureContent: boolean;
   onHeightChange: (height: number) => void;
-  measurePeek: () => void;
+  measureHeights: () => void;
 }
 
 // A cloned iframe loads its page again under the same name, so embeds that look
@@ -67,7 +67,7 @@ export function observeSheetLayout({
   footerInsetAdjustment,
   measureContent,
   onHeightChange,
-  measurePeek,
+  measureHeights,
 }: SheetLayoutOptions) {
   let frame = 0;
   let disposed = false;
@@ -153,13 +153,15 @@ export function observeSheetLayout({
   };
 
   const refresh = () => {
+    // Everything measures 0 on a hidden screen
+    if (!layout.clientWidth) return;
     updateInset();
     measure();
-    measurePeek();
+    measureHeights();
   };
 
   const resizeObserver = new ResizeObserver(refresh);
-  const measurementObserver = new ResizeObserver(measure);
+  const measurementObserver = new ResizeObserver(refresh);
   if (measurement) measurementObserver.observe(measurement);
 
   const resetList = () => {

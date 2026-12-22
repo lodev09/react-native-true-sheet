@@ -59,6 +59,7 @@ export function useSheetScroll(
     const { signal } = controller;
     let frame = 0;
     let shown = false;
+    let visible = true;
     let idleTimer = 0;
     let wheelTimer = 0;
     let position = NaN;
@@ -106,6 +107,7 @@ export function useSheetScroll(
         state: { open: isOpen, onPositionChange, ...props },
         geometry: { points, origin },
       } = current.current;
+      if (!scroller.clientHeight) return;
       const { top } = drawer.getBoundingClientRect();
       // WebKit rounds scrollTop to whole pixels
       const nearest = points[closestIndex(points, scroller.scrollTop, props.index)]!;
@@ -119,7 +121,7 @@ export function useSheetScroll(
         position = top;
         onPositionChange(top);
       }
-      if (!isOpen || !scroller.clientHeight) return;
+      if (!isOpen) return;
 
       if (!slides.length) slideEdge = Infinity;
       footerEdge = getFooterEdge();
@@ -276,7 +278,7 @@ export function useSheetScroll(
         state: { open: isOpen, draggable, index: active, keyboardViewport: keyboard },
         geometry: { points },
       } = current.current;
-      if (!isOpen || touch || mouse || wheel) return;
+      if (!isOpen || !visible || touch || mouse || wheel) return;
       scrolling = false;
       const atRest = Math.abs(scroller.scrollTop - points[active]!) <= 1;
       if (atRest && slides.length) return;
@@ -462,6 +464,22 @@ export function useSheetScroll(
       if (!canScrollInside(focused, up ? -1 : 1)) event.preventDefault();
     };
 
+    // A hidden screen has no layout. When it shows again, the browser snaps the sheet to any detent
+    // and plays its entrance again.
+    const visibilityObserver = new ResizeObserver(() => {
+      const wasVisible = visible;
+      visible = scroller.clientHeight > 0;
+      const { open: isOpen, overlay } = current.current.state;
+      if (!visible) {
+        for (const element of [wrapper, overlay.current]) {
+          element?.setAttribute('data-animated', 'false');
+        }
+      } else if (!wasVisible && isOpen) {
+        place(false);
+      }
+    });
+    visibilityObserver.observe(scroller);
+
     const onAnimationStart = (event: Event) => {
       if (event.target === wrapper || event.target === drawer) startTracking();
     };
@@ -495,6 +513,7 @@ export function useSheetScroll(
     startTracking();
     return () => {
       controller.abort();
+      visibilityObserver.disconnect();
       controls.current = null;
       placed.current = null;
       window.clearTimeout(idleTimer);

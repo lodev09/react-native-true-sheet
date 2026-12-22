@@ -26,11 +26,11 @@ const tree = (iframes: MockIframe[]): MockTree => ({
 });
 
 let copy: MockTree | null;
-const measurePeek = jest.fn();
+const measureHeights = jest.fn();
 
 beforeEach(() => {
   copy = null;
-  measurePeek.mockClear();
+  measureHeights.mockClear();
   global.document = {
     createElement: () => ({
       isConnected: true,
@@ -56,11 +56,11 @@ beforeEach(() => {
   } as unknown as typeof MutationObserver;
 });
 
-function observeContent(content: MockTree, scroller: HTMLElement | null = null) {
+function observeContent(content: MockTree, scroller: HTMLElement | null = null, clientWidth = 390) {
   return observeSheetLayout({
     drawer: { appendChild: jest.fn() } as unknown as HTMLElement,
     layout: {
-      clientWidth: 390,
+      clientWidth,
       style: { setProperty: jest.fn(), removeProperty: jest.fn() },
     } as unknown as HTMLElement,
     getContent: () => content as unknown as HTMLElement,
@@ -72,7 +72,7 @@ function observeContent(content: MockTree, scroller: HTMLElement | null = null) 
     footerInsetAdjustment: false,
     measureContent: true,
     onHeightChange: jest.fn(),
-    measurePeek,
+    measureHeights,
   });
 }
 
@@ -167,9 +167,15 @@ it('measures the peek again when a child resizes, as the sheet caps the content 
   const content = { ...tree([]), children: [child] };
   observeContent(content);
   expect(observed).toContain(child);
-  measurePeek.mockClear();
+  measureHeights.mockClear();
   callbacks[0]!();
-  expect(measurePeek).toHaveBeenCalledTimes(1);
+  expect(measureHeights).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the heights it measured while the screen is hidden', () => {
+  observeContent(tree([]), null, 0);
+  expect(measureHeights).not.toHaveBeenCalled();
+  expect(copy).toBeNull();
 });
 
 describe('web list detection', () => {

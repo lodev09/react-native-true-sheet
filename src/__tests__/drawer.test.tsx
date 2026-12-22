@@ -261,8 +261,16 @@ describe('web scroll snapping', () => {
 
   const { getComputedStyle } = global;
 
+  let resizeScroller = () => {};
   beforeEach(() => {
     jest.useFakeTimers();
+    global.ResizeObserver = class {
+      constructor(callback: () => void) {
+        resizeScroller = callback;
+      }
+      observe() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
   });
   afterEach(() => {
     jest.useRealTimers();
@@ -282,9 +290,11 @@ describe('web scroll snapping', () => {
       return { cancel: () => Object.assign(slide, { y: 0, running: false }) };
     });
     const wrapperStyle = { setProperty: jest.fn() };
+    const setWrapperAttribute = jest.fn();
     const node = {
       addEventListener: listen(events),
       getAnimations: (): object[] => [],
+      setAttribute: setWrapperAttribute,
       style: wrapperStyle,
     };
     const touched = {
@@ -334,8 +344,8 @@ describe('web scroll snapping', () => {
       overflowY: (element as { overflowY?: string }).overflowY ?? 'visible',
       translate: slide.y ? `0px ${slide.y}px` : 'none',
     })) as unknown as typeof getComputedStyle;
-    const overlay = { style: { opacity: '' } };
-    state.overlay.current = overlay as HTMLDivElement;
+    const overlay = { style: { opacity: '' }, setAttribute: jest.fn() };
+    state.overlay.current = overlay as unknown as HTMLDivElement;
     const result = renderHook(
       (props: DrawerState) => {
         const measured = { auto: props.contentHeight, peek: props.peekHeight };
@@ -386,6 +396,7 @@ describe('web scroll snapping', () => {
     return {
       scroller,
       wrapperStyle,
+      setWrapperAttribute,
       drawer,
       body,
       footer,
@@ -444,6 +455,33 @@ describe('web scroll snapping', () => {
     // The fling that dismissed it goes on for a frame
     scrollTo(180);
     expect(scroller.scrollTop).toBe(200);
+  });
+
+  it('stays at its detent while its screen is hidden', () => {
+    const { scroller, drawer, setWrapperAttribute, overlay, state, scrollTo, idle, ...sheet } =
+      setup({ ...drawerState(), index: 1, activeSnapPoint: 0.6 });
+    act(() => jest.advanceTimersByTime(16));
+    jest.mocked(state.onPositionChange).mockClear();
+
+    // A tap on a link hides the screen before the sheet settles
+    sheet.fire('touchstart');
+    sheet.lift(50);
+    Object.assign(scroller, { clientHeight: 0, scrollTop: 0 });
+    act(() => resizeScroller());
+    idle();
+    expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
+    expect(state.onPositionChange).not.toHaveBeenCalled();
+    // The entrance would play again
+    expect(setWrapperAttribute).toHaveBeenCalledWith('data-animated', 'false');
+    expect(overlay.setAttribute).toHaveBeenCalledWith('data-animated', 'false');
+
+    Object.assign(scroller, { clientHeight: 1000, scrollTop: 1000 });
+    act(() => resizeScroller());
+    expect(scroller.scrollTop).toBe(600);
+    scrollTo(600);
+    idle();
+    expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
+    expect(drawer.animate).not.toHaveBeenCalled();
   });
 
   it('keeps sliding when only the height of another detent changes', () => {

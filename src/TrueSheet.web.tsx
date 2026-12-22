@@ -12,7 +12,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import type { DimensionValue, LayoutChangeEvent } from 'react-native';
+import type { DimensionValue } from 'react-native';
 import { StyleSheet, useColorScheme, useWindowDimensions, View } from 'react-native';
 
 import type {
@@ -385,14 +385,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const [headerHeight, setHeaderHeight] = useState(0);
   const [footerHeight, setFooterHeight] = useState(0);
 
-  const handleHeaderLayout = useCallback((e: LayoutChangeEvent) => {
-    setHeaderHeight(e.nativeEvent.layout.height);
-  }, []);
-
-  const handleFooterLayout = useCallback((e: LayoutChangeEvent) => {
-    setFooterHeight(e.nativeEvent.layout.height);
-  }, []);
-
   // DOM refs for live 'peek' measurement in computeDetentGeometry — the
   // state above comes from RN-web
   // `onLayout`, which dispatches a frame after mount: too late for the first
@@ -406,12 +398,14 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const contentRef = useRef<View>(null);
   const peekElRef = useRef<View | null>(null);
 
-  const measurePeek = useCallback(() => {
-    const peekEl = getDOMElement(peekElRef.current);
+  const measureHeights = useCallback(() => {
     const contentEl = getDOMElement(contentRef.current);
-    if (peekEl && contentEl) {
-      setPeekContentHeight(measurePeekContentHeight(peekEl, contentEl));
-    }
+    // Everything measures 0 on a hidden screen
+    if (!contentEl?.offsetWidth) return;
+    setHeaderHeight(getDOMElement(headerElRef.current)?.offsetHeight ?? 0);
+    setFooterHeight(getDOMElement(footerElRef.current)?.offsetHeight ?? 0);
+    const peekEl = getDOMElement(peekElRef.current);
+    if (peekEl) setPeekContentHeight(measurePeekContentHeight(peekEl, contentEl));
   }, []);
 
   // Last-attached wins — during a screen swap the incoming peek mounts before
@@ -421,7 +415,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       contentRef,
       attachPeek: (view) => {
         peekElRef.current = view;
-        measurePeek();
+        measureHeights();
       },
       detachPeek: (view) => {
         if (peekElRef.current !== view) return;
@@ -429,10 +423,10 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         setPeekContentHeight(0);
       },
       measurePeek: (view) => {
-        if (peekElRef.current === view) measurePeek();
+        if (peekElRef.current === view) measureHeights();
       },
     }),
-    [measurePeek]
+    [measureHeights]
   );
 
   // An absolute (floating) header overlaps the content, so it contributes no
@@ -483,9 +477,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     const layoutEl = sizedLayoutRef.current;
     if (!isOpen || !drawerContent || !layoutEl?.isConnected) return undefined;
 
-    setHeaderHeight(getDOMElement(headerElRef.current)?.offsetHeight ?? 0);
-    setFooterHeight(getDOMElement(footerElRef.current)?.offsetHeight ?? 0);
-
     const observer = observeSheetLayout({
       drawer: drawerContent,
       layout: layoutEl,
@@ -501,14 +492,14 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         naturalHeightRef.current = height;
         setMeasuredContentHeight(height);
       },
-      measurePeek,
+      measureHeights,
     });
 
     return () => observer.disconnect();
   }, [
     isOpen,
     drawerContent,
-    measurePeek,
+    measureHeights,
     absoluteHeader,
     absoluteFooter,
     footerInsetAdjustment,
@@ -1275,7 +1266,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
               <div ref={sizedLayoutRef} style={layoutStyle}>
                 <TrueSheetBackground background={background} backgroundStyle={backgroundStyle} />
                 {header && (
-                  <View ref={headerElRef} style={resolvedHeaderStyle} onLayout={handleHeaderLayout}>
+                  <View ref={headerElRef} style={resolvedHeaderStyle} onLayout={measureHeights}>
                     {isValidElement(header) ? header : createElement(header)}
                   </View>
                 )}
@@ -1294,7 +1285,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
             </Drawer.Body>
             {footer && (
               <Drawer.Footer minBottom={absoluteFooter ? 0 : footerTop + footerHeight}>
-                <View ref={footerElRef} style={resolvedFooterStyle} onLayout={handleFooterLayout}>
+                <View ref={footerElRef} style={resolvedFooterStyle} onLayout={measureHeights}>
                   {isValidElement(footer) ? footer : createElement(footer)}
                 </View>
               </Drawer.Footer>
