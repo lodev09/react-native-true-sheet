@@ -50,12 +50,13 @@ The runtime hooks don't apply: `scripts/sheet-hooks.js` needs class instances (w
 Measured on iOS 27 Safari and Chrome 154 (Pixel_10_Pro_XL):
 
 - Both keep the layout viewport — and every fixed element — full height under the soft keyboard; only `visualViewport.height` shrinks. `documentElement.clientHeight` stays full height.
-- Safari: if the focused input is under the keyboard, it scrolls the document (`scrollY` = `vv.offsetTop`, about 349). `innerHeight` then reports `vv.height`, so don't trust it. `getBoundingClientRect` is relative to the visual viewport. The translucent URL pill above the keyboard is outside the visual viewport, so a strip of page showing there is expected.
+- Safari: focusing an input scrolls the document to center it (`scrollY` = `vv.offsetTop`), even a page with nothing to scroll. In a sheet, `focusInPlace` prevents it, so `scrollY` must stay 0. It used to fail in about half of the page loads only: test at least 8 fresh loads. While scrolled, `innerHeight` reports `vv.height`, so don't trust it. `getBoundingClientRect` is relative to the visual viewport. The translucent URL pill above the keyboard is outside the visual viewport, so a strip of page showing there is expected.
 - Safari auto-zooms inputs with `fontSize` < 16 (`vv.scale` about 1.14, `innerHeight` changes). Give repro inputs `fontSize: 16` to keep the numbers clean.
-- Chrome: `inner` = `client` = 864, `vv` = 488 with the keyboard open; it pans the visual viewport (`vv.offsetTop`) to reveal a low input.
+- Chrome: `inner` = `client` = 864, `vv` = 488 with the keyboard open; it pans the visual viewport (`vv.offsetTop`) if the focused input is still covered shortly after the keyboard opens. JS can't cancel the pan. For a sheet, `vv.offsetTop` must stay 0.
+- Test with `hw.keyboard=no` in the AVD config, like a phone. With a hardware keyboard, Chrome can pan before the page hears about the keyboard.
 - Chrome: a programmatic `focus()` in `onDidPresent` only sometimes opens the keyboard — tap the input instead. Back with the keyboard open only hides the keyboard.
 
-Expected sheet behavior with the keyboard (#920): the sheet's wrapper fits `vv.offsetTop`/`vv.height`, fractional detents still scale against `clientHeight` and cap at the visible height (Android parity), and the focused field is revealed again after the snap settles.
+Expected sheet behavior with the keyboard (#920): the sheet's wrapper fits `vv.offsetTop`/`vv.height` while one of its own fields has the focus, fractional detents still scale against `clientHeight` and cap at the visible height (Android parity), and the focused field stays visible while the sheet slides. The slide back starts at blur, before `vv` grows.
 
 ## Evidence and A/B
 

@@ -6,7 +6,7 @@ import { TrueSheetProvider, useTrueSheet } from '../TrueSheetProvider.web';
 import type { SheetDetent, TrueSheetMethods, TrueSheetStaticMethods } from '../TrueSheet.types';
 import { Drawer } from '../web/drawer';
 import { useIsHydrated } from '../web/hydration';
-import { useKeyboardViewport } from '../web/keyboard';
+import { blurFocusedField, useKeyboardViewport } from '../web/keyboard';
 
 jest.mock('../web/drawer', () => {
   const React = require('react');
@@ -35,7 +35,7 @@ jest.mock('../web/hydration', () => ({ useIsHydrated: jest.fn(() => true) }));
 
 jest.mock('../web/keyboard', () => ({
   useKeyboardViewport: jest.fn(),
-  revealFocusedElement: jest.fn(),
+  blurFocusedField: jest.fn(),
 }));
 
 jest.mock('../web/layout', () => ({
@@ -87,9 +87,9 @@ function setup(initialDetentIndex = 0) {
   const result = render(<TrueSheet {...props} />, { createNodeMock: () => new MockElement() });
   const color = () =>
     result.UNSAFE_root.findByProps({ 'aria-hidden': true }).props.style.backgroundColor;
-  const move = (position: number) =>
+  const move = (position: number, lift = 0) =>
     act(() => {
-      result.UNSAFE_getByType(Drawer.Root).props.onPositionChange(position);
+      result.UNSAFE_getByType(Drawer.Root).props.onPositionChange(position, lift);
     });
   return { ...result, props, ref, color, move };
 }
@@ -147,6 +147,12 @@ describe('web detent position', () => {
       expect(onPositionChange.mock.lastCall![0].nativeEvent).toMatchObject({
         index: 1,
         position: 250,
+      });
+      // Still on its way up with the keyboard
+      sheet.move(450, 200);
+      expect(onPositionChange.mock.lastCall![0].nativeEvent).toMatchObject({
+        index: 1,
+        position: 450,
       });
       expect(sheet.color()).toBe('#123456');
       // The background changes at 150, halfway between the detents at 250 and 50
@@ -526,6 +532,17 @@ describe('web detents change', () => {
 });
 
 describe('web dim', () => {
+  it.each([
+    { index: 0, hides: 0 },
+    { index: 1, hides: 1 },
+  ])('hides the keyboard $hides times when presented at detent $index', ({ index, hides }) => {
+    const sheet = setup(-1);
+    sheet.rerender(<TrueSheet {...sheet.props} dimmedDetentIndex={1} />);
+    jest.mocked(blurFocusedField).mockClear();
+    fire(() => sheet.ref.current!.present(index));
+    expect(blurFocusedField).toHaveBeenCalledTimes(hides);
+  });
+
   const dimColor = (props: { dimColor?: string; dimOpacity?: number }) =>
     render(<TrueSheet initialDetentIndex={0} {...props} />, {
       createNodeMock: () => new MockElement(),

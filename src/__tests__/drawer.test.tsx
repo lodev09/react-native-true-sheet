@@ -3,10 +3,15 @@ import { PixelRatio } from 'react-native';
 import { Drawer, type DrawerState } from '../web/drawer';
 import { closestIndex, getDetentGeometry, interpolateDetent, nextIndex } from '../web/detents';
 import { useIsHydrated } from '../web/hydration';
-import { useKeyboardViewport } from '../web/keyboard';
+import { getVisibleSlide, revealFocusedElement, useKeyboardViewport } from '../web/keyboard';
 import { useSheetScroll } from '../web/scroll';
 
 jest.mock('../web/hydration', () => ({ useIsHydrated: jest.fn(() => true) }));
+jest.mock('../web/keyboard', () => ({
+  ...jest.requireActual('../web/keyboard'),
+  revealFocusedElement: jest.fn(),
+  getVisibleSlide: jest.fn(() => 1),
+}));
 jest.mock('react-dom', () => ({ createPortal: jest.fn() }), { virtual: true });
 jest.mock('@radix-ui/react-dialog', () => ({
   Root: ({ children }: { children: React.ReactNode }) => children,
@@ -22,45 +27,134 @@ beforeEach(() => {
   Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1000 });
 });
 
-it('excludes the returning Chrome toolbar when the keyboard opens after a swipe', () => {
-  const probe = { style: {}, offsetHeight: 864, remove: jest.fn() };
-  const root = { clientHeight: 864 };
-  const viewport = {
-    height: 864,
-    offsetTop: 0,
-    scale: 1,
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-  };
-  const { document, visualViewport, addEventListener, removeEventListener } = window;
-  Object.assign(window, {
-    document: {
+describe('web keyboard viewport', () => {
+  type Listener = (event: object) => void;
+  class Field {
+    blur = jest.fn();
+    focus = jest.fn();
+    constructor(private inSheet = true) {}
+    matches() {
+      return true;
+    }
+    closest() {
+      return this.inSheet ? { contains: () => false } : null;
+    }
+  }
+  const originals = { ...window, HTMLElement: global.HTMLElement };
+  let unmountHook = () => {};
+
+  function setup({ ios = false } = {}) {
+    const listeners: Record<string, Set<Listener>> = {};
+    const target = {
+      addEventListener: (name: string, handler: Listener) =>
+        (listeners[name] ??= new Set()).add(handler),
+      removeEventListener: (name: string, handler: Listener) => listeners[name]?.delete(handler),
+    };
+    const emit = (name: string, event = {}) =>
+      act(() => listeners[name]?.forEach((handler) => handler(event)));
+    const probe = { style: {}, offsetHeight: 864, remove: jest.fn() };
+    const root = { clientHeight: 864 };
+    const viewport = { ...target, height: 864, offsetTop: 0, scale: 1 };
+    const document = {
+      ...target,
+      activeElement: null as Field | null,
       body: { appendChild: jest.fn() },
       documentElement: root,
       createElement: () => probe,
-    },
-    visualViewport: viewport,
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
+    };
+    Object.assign(window, {
+      ...target,
+      document,
+      visualViewport: viewport,
+      HTMLElement: Field,
+      CSS: { supports: () => ios },
+    });
+    const field = new Field();
+    const sheet = { current: { contains: (node: unknown) => node === field } };
+    const result = renderHook(
+      (enabled: boolean) =>
+        useKeyboardViewport(enabled, sheet as unknown as { current: HTMLElement }),
+      { initialProps: true }
+    );
+    unmountHook = result.unmount;
+    const openKeyboard = (focused: Field, height = 500) => {
+      document.activeElement = focused;
+      viewport.height = height;
+      emit('resize');
+    };
+    return { ...result, emit, probe, root, viewport, document, field, openKeyboard };
+  }
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    unmountHook();
+    jest.useRealTimers();
+    const { document, visualViewport, addEventListener, removeEventListener } = originals;
+    Object.assign(window, { document, visualViewport, addEventListener, removeEventListener });
+    Object.assign(global, { HTMLElement: originals.HTMLElement, CSS: undefined });
   });
-  try {
-    const { result, unmount } = renderHook(() => useKeyboardViewport(true));
-    const resize = viewport.addEventListener.mock.calls.find(([name]) => name === 'resize')![1];
+
+  it('excludes the returning Chrome toolbar when the keyboard opens after a swipe', () => {
+    const { result, emit, probe, root, viewport, field, openKeyboard } = setup();
     root.clientHeight = 944;
     viewport.height = 944;
-    act(() => resize());
+    emit('resize');
     expect(result.current).toBeUndefined();
 
     probe.offsetHeight = 944;
-    viewport.height = 568;
     viewport.offsetTop = 376;
-    act(() => resize());
+    openKeyboard(field, 568);
     expect(result.current).toEqual({ top: 376, height: 488, layoutHeight: 944 });
-    unmount();
+    unmountHook();
     expect(probe.remove).toHaveBeenCalled();
-  } finally {
-    Object.assign(window, { document, visualViewport, addEventListener, removeEventListener });
-  }
+  });
+
+  it('ignores the keyboard of a field outside the sheet', () => {
+    const { result, emit, document, field, openKeyboard } = setup();
+    openKeyboard(new Field(false));
+    expect(result.current).toBeUndefined();
+    document.activeElement = field;
+    emit('focusin');
+    expect(result.current).toMatchObject({ height: 500 });
+  });
+
+  it('leaves with the focus, unless another field in the sheet takes it', () => {
+    const { result, emit, document, field, openKeyboard } = setup();
+    openKeyboard(field);
+    document.activeElement = null;
+    emit('focusout');
+    document.activeElement = field;
+    act(() => jest.advanceTimersByTime(16));
+    expect(result.current).toMatchObject({ height: 500 });
+
+    // The viewport is still small at this point
+    document.activeElement = null;
+    emit('focusout');
+    act(() => jest.advanceTimersByTime(16));
+    expect(result.current).toBeUndefined();
+  });
+
+  it('hides the keyboard with the sheet, which leaves from where it is', () => {
+    const { result, rerender, field, openKeyboard } = setup();
+    openKeyboard(field);
+    rerender(false);
+    expect(field.blur).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ height: 500 });
+  });
+
+  it.each([
+    { name: 'a tap', ios: true, focuses: 1 },
+    { name: 'a tap outside the sheet', ios: true, inSheet: false, focuses: 0 },
+    { name: 'a tap in Chrome', ios: false, focuses: 0 },
+  ])('focuses without scrolling the page on iOS: $name', ({ ios, inSheet = true, focuses }) => {
+    const { emit } = setup({ ios });
+    const field = new Field(inSheet);
+    const preventDefault = jest.fn();
+    emit('mousedown', { target: field, preventDefault });
+    expect(field.focus.mock.calls).toEqual(Array(focuses).fill([{ preventScroll: true }]));
+    // The tap would focus it again
+    expect(preventDefault).toHaveBeenCalledTimes(focuses);
+  });
 });
 
 describe('web detent geometry', () => {
@@ -285,15 +379,21 @@ describe('web scroll snapping', () => {
     const events: Events = {};
     // The transform a slide has left, set by the test
     const slide = { y: 0, running: false };
+    // The same for the keyboard moving the whole sheet
+    const keyboardSlide = { y: 0, running: false };
     const animate = jest.fn((_: { translate: string[] }) => {
       slide.running = true;
       return { cancel: () => Object.assign(slide, { y: 0, running: false }) };
     });
-    const wrapperStyle = { setProperty: jest.fn() };
+    const wrapperStyle = { setProperty: jest.fn(), removeProperty: jest.fn() };
     const setWrapperAttribute = jest.fn();
     const node = {
       addEventListener: listen(events),
-      getAnimations: (): object[] => [],
+      animate: jest.fn((_: { translate: string[] }) => {
+        keyboardSlide.running = true;
+        return { cancel: () => Object.assign(keyboardSlide, { y: 0, running: false }) };
+      }),
+      getAnimations: () => (keyboardSlide.running ? [{ playState: 'running' }] : []),
       setAttribute: setWrapperAttribute,
       style: wrapperStyle,
     };
@@ -340,10 +440,13 @@ describe('web scroll snapping', () => {
       style: { clipPath: '' },
       setPointerCapture: jest.fn(),
     };
-    global.getComputedStyle = ((element: unknown) => ({
-      overflowY: (element as { overflowY?: string }).overflowY ?? 'visible',
-      translate: slide.y ? `0px ${slide.y}px` : 'none',
-    })) as unknown as typeof getComputedStyle;
+    global.getComputedStyle = ((element: unknown) => {
+      const { y } = element === node ? keyboardSlide : slide;
+      return {
+        overflowY: (element as { overflowY?: string }).overflowY ?? 'visible',
+        translate: y ? `0px ${y}px` : 'none',
+      };
+    }) as unknown as typeof getComputedStyle;
     const overlay = { style: { opacity: '' }, setAttribute: jest.fn() };
     state.overlay.current = overlay as unknown as HTMLDivElement;
     const result = renderHook(
@@ -356,6 +459,7 @@ describe('web scroll snapping', () => {
             .map((height) => height + props.gap - origin),
           origin,
           dismissDistance: props.dismissThreshold === 'short' ? 56 : props.contentHeight / 2,
+          covered: props.keyboardViewport && !props.gap ? 1000 - props.keyboardViewport.height : 0,
         });
       },
       { initialProps: state }
@@ -395,8 +499,10 @@ describe('web scroll snapping', () => {
     const helpers = { fire, lift, scrollTo, wheel, idle };
     return {
       scroller,
+      wrapper: node,
       wrapperStyle,
       setWrapperAttribute,
+      keyboardSlide,
       drawer,
       body,
       footer,
@@ -498,7 +604,7 @@ describe('web scroll snapping', () => {
     expect(drawer.animate).toHaveBeenCalledTimes(1);
   });
 
-  it('slides intrinsic auto changes but follows the keyboard and user input directly', () => {
+  it('slides intrinsic auto changes but follows user input directly', () => {
     const { scroller, drawer, state, rerender, fire, scrollTo } = setup({
       ...drawerState(),
       snapPoints: ['auto', 0.6, 1],
@@ -511,14 +617,63 @@ describe('web scroll snapping', () => {
     expect(slideOf(drawer)).toEqual(['0 90px', '0 0']);
 
     drawer.animate.mockClear();
-    const keyboardViewport = { height: 300, top: 0, layoutHeight: 1000 };
-    rerender({ ...state, contentHeight: 250, keyboardViewport });
-    expect(scroller.scrollTop).toBe(250);
     fire('touchstart');
     scrollTo(230);
-    rerender({ ...state, contentHeight: 350, keyboardViewport });
+    rerender({ ...state, contentHeight: 350 });
     expect(scroller.scrollTop).toBe(230);
     expect(drawer.animate).not.toHaveBeenCalled();
+  });
+
+  it('slides with the keyboard as a whole and back', () => {
+    const { wrapper, wrapperStyle, drawer, overlay, keyboardSlide, state, ...sheet } = setup();
+    const frame = () => act(() => jest.advanceTimersByTime(16));
+    frame();
+    const { opacity } = overlay.style;
+    const keyboardViewport = { height: 600, top: 0, layoutHeight: 1000 };
+    sheet.rerender({ ...state, keyboardViewport });
+    expect(slideOf(wrapper)).toEqual(['0 400px', '0 0']);
+    expect(drawer.animate).not.toHaveBeenCalled();
+
+    // Only the keyboard moves it, not a detent change
+    keyboardSlide.y = 100;
+    drawer.getBoundingClientRect.mockReturnValue({ top: 400 });
+    frame();
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(400, 100);
+    expect(overlay.style.opacity).toBe(opacity);
+
+    // It turns around where it is, with the part under the keyboard still covered
+    sheet.rerender(state);
+    expect(slideOf(wrapper)).toEqual(['0 -300px', '0 0']);
+    expect(wrapperStyle.setProperty).toHaveBeenCalledWith('--sheet-uncovered', '300px');
+    wrapperStyle.removeProperty.mockClear();
+    keyboardSlide.running = false;
+    frame();
+    expect(wrapperStyle.removeProperty).toHaveBeenCalledWith('--sheet-uncovered');
+  });
+
+  it('does not slide when the browser only pans the page', () => {
+    const { wrapper, state, rerender } = setup();
+    act(() => jest.advanceTimersByTime(16));
+    const keyboardViewport = { height: 600, top: 0, layoutHeight: 1000 };
+    rerender({ ...state, keyboardViewport });
+    wrapper.animate.mockClear();
+    rerender({ ...state, keyboardViewport: { ...keyboardViewport, top: 200 } });
+    expect(wrapper.animate).not.toHaveBeenCalled();
+  });
+
+  it('starts the slide with the focused field above the keyboard', () => {
+    const { wrapper, keyboardSlide, state, rerender } = setup();
+    act(() => jest.advanceTimersByTime(16));
+    const setKeyframes = jest.fn();
+    wrapper.animate.mockImplementationOnce(() => {
+      Object.assign(keyboardSlide, { y: 400, running: true });
+      return { cancel: jest.fn(), effect: { target: wrapper, setKeyframes } };
+    });
+    jest.mocked(getVisibleSlide).mockReturnValueOnce(0.25);
+    jest.mocked(revealFocusedElement).mockClear();
+    rerender({ ...state, keyboardViewport: { height: 600, top: 0, layoutHeight: 1000 } });
+    expect(setKeyframes).toHaveBeenCalledWith({ translate: ['0 100px', '0 0'] });
+    expect(revealFocusedElement).toHaveBeenCalled();
   });
 
   it('follows native scrolling and reports the settled detent once', () => {
@@ -527,7 +682,7 @@ describe('web scroll snapping', () => {
     fire('touchstart');
     scrollTo(450);
     expect(state.onDrag).toHaveBeenCalledTimes(1);
-    expect(state.onPositionChange).toHaveBeenLastCalledWith(550);
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(550, 0);
     expect(overlay.style.opacity).toBe('0.5');
     expect(body.style.height).toBe('450px');
     lift(300);
@@ -645,7 +800,7 @@ describe('web scroll snapping', () => {
     slide.y = 400;
     act(() => jest.advanceTimersByTime(16));
     expect(body.style.height).toBe('600px');
-    expect(state.onPositionChange).toHaveBeenLastCalledWith(400);
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(400, 0);
     fire('scroll');
     fire('scrollend');
     expect(drawer.animate).toHaveBeenCalledTimes(1);
@@ -947,7 +1102,7 @@ describe('web scroll snapping', () => {
     const { drawer, state, rerender } = setup();
     drawer.getBoundingClientRect.mockReturnValue({ top: 200 });
     rerender({ ...state, keyboardViewport: { height: 500, top: 0, layoutHeight: 1000 } });
-    expect(state.onPositionChange).toHaveBeenLastCalledWith(200);
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(200, 0);
   });
 
   it('rests on the exact detent when the browser rounds the scroll offset', () => {

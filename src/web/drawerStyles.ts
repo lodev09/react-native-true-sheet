@@ -3,9 +3,12 @@ export const drawerStyles = /* css */ `
    as large as the screen as the page: pulling the sheet would refresh the page or resize it by
    hiding the toolbar. */
 [data-truesheet-wrapper] {
+  /* How far the sheet goes on under the keyboard, and below the screen while the keyboard leaves */
+  --sheet-below: calc(var(--sheet-covered, 0px) + var(--sheet-uncovered, 0px));
   position: fixed;
   left: 0;
   right: 0;
+  bottom: calc(-1 * var(--sheet-uncovered, 0px));
   overflow-y: clip;
   pointer-events: none;
 }
@@ -58,7 +61,7 @@ export const drawerStyles = /* css */ `
 /* Always as tall as the largest detent. The part below the bottom edge is out of view. */
 [data-truesheet-drawer] {
   position: absolute;
-  top: calc(100% - var(--sheet-origin));
+  top: calc(100% - var(--sheet-below) - var(--sheet-origin));
   left: var(--sheet-shadow);
   right: var(--sheet-shadow);
   height: var(--sheet-max);
@@ -98,7 +101,7 @@ export const drawerStyles = /* css */ `
 
 [data-truesheet-footer] {
   position: sticky;
-  bottom: var(--sheet-gap);
+  bottom: calc(var(--sheet-gap) + var(--sheet-below));
   height: 0;
 }
 

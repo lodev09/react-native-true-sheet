@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import type { DrawerState } from './drawer';
 import { SHEET_DURATION, SHEET_EASING } from './constants';
 import { closestIndex, nextIndex } from './detents';
-import { revealFocusedElement } from './keyboard';
+import { getVisibleSlide, revealFocusedElement } from './keyboard';
 
 const EDITABLE = 'input,textarea,select,[contenteditable]:not([contenteditable="false"])';
 const SCROLL_UP_KEYS = new Set(['PageUp', 'Home', 'ArrowUp']);
@@ -23,7 +23,21 @@ export interface ScrollGeometry {
   // Revealed height at scroll offset 0. Like all revealed heights, it includes the bottom gap.
   origin: number;
   dismissDistance: number;
+  // How far an attached sheet goes on under the keyboard
+  covered: number;
 }
+
+const getSlide = (element: Element) =>
+  Number.parseFloat(getComputedStyle(element).translate.split(' ')[1] ?? '0');
+
+const getKeyframes = (y: number) => ({ translate: [`0 ${y}px`, '0 0'] });
+
+const slideFrom = (element: Element, y: number) =>
+  element.animate(
+    getKeyframes(y),
+    // Without the fill, the sheet can flash at the end position before the first frame
+    { duration: SHEET_DURATION, easing: SHEET_EASING, fill: 'backwards' }
+  );
 
 /**
  * The sheet is the scroller's content and its detents are snap points, so the browser moves it
@@ -38,6 +52,8 @@ export function useSheetScroll(
   const current = useRef({ state, geometry });
   const controls = useRef<{
     place: (animate: boolean) => void;
+    followKeyboard: () => void;
+    uncoverField: () => void;
     follow: () => boolean;
     leave: () => void;
     isShown: () => boolean;
@@ -70,6 +86,10 @@ export function useSheetScroll(
     let footerEdge: number | undefined;
     // Where the bottom edge was when the slide started
     let slideEdge = Infinity;
+    // The bottom of the area above the keyboard, and how far the sheet still is from it
+    let ground = 0;
+    let lift = 0;
+    let lifting: Animation | undefined;
     // The user's scroll, momentum included
     let scrolling = false;
     let dragging = false;
@@ -102,6 +122,11 @@ export function useSheetScroll(
         : undefined;
     };
 
+    const getGround = () => {
+      const { keyboardViewport: keyboard } = current.current.state;
+      return keyboard ? keyboard.top + keyboard.height : scroller.clientHeight;
+    };
+
     const update = (resting = false) => {
       const {
         state: { open: isOpen, onPositionChange, ...props },
@@ -112,14 +137,14 @@ export function useSheetScroll(
       // WebKit rounds scrollTop to whole pixels
       const nearest = points[closestIndex(points, scroller.scrollTop, props.index)]!;
       const offset = Math.abs(nearest - scroller.scrollTop) < 1 ? nearest : scroller.scrollTop;
-      const slide = slides.length
-        ? Number.parseFloat(getComputedStyle(drawer).translate.split(' ')[1] ?? '0')
-        : 0;
+      const slide = slides.length ? getSlide(drawer) : 0;
+      if (lifting) lift = getSlide(wrapper);
+      else ground = getGround();
       const scrollerTop = resting ? scroller.getBoundingClientRect().top : 0;
 
       if (top !== position) {
         position = top;
-        onPositionChange(top);
+        onPositionChange(top, lift);
       }
       if (!isOpen) return;
 
@@ -128,8 +153,10 @@ export function useSheetScroll(
       reveal = offset + origin - slide;
       const lowest = origin + Math.min(...points);
       const highest = origin + Math.max(...points);
-      const height = Math.max(lowest, Math.min(highest, reveal)) - props.gap;
+      // The keyboard can lower the highest detent. The content shrinks along with the sheet.
+      const height = Math.max(lowest, lifting ? reveal : Math.min(highest, reveal)) - props.gap;
       body.style.height = `${height}px`;
+      if (lifting && props.keyboardViewport) revealFocusedElement(drawer);
 
       // When the content resizes the sheet, it slides from its old bottom edge to the new one
       const floor = Math.min(lowest, slideEdge);
@@ -170,6 +197,10 @@ export function useSheetScroll(
       );
       if (!animating) slides = [];
       update(!animating && !isBusy());
+      if (!animating && lifting) {
+        lifting = undefined;
+        wrapper.style.removeProperty('--sheet-uncovered');
+      }
       frame = animating ? requestAnimationFrame(track) : 0;
     };
     const startTracking = () => {
@@ -186,12 +217,6 @@ export function useSheetScroll(
       slides = [];
       scroller.scrollTop = offset;
       if (animate && Math.abs(to - from) > 1) {
-        const slideFrom = (element: Element, y: number) =>
-          element.animate(
-            { translate: [`0 ${y}px`, '0 0'] },
-            // Without the fill, the sheet can flash at the end position before the first frame
-            { duration: SHEET_DURATION, easing: SHEET_EASING, fill: 'backwards' }
-          );
         slideEdge = edge;
         // The footer stays at the bottom edge while the sheet slides under it
         const footerDistance =
@@ -200,7 +225,44 @@ export function useSheetScroll(
         if (footerDistance) slides.push(slideFrom(getFooter()!, footerDistance));
         startTracking();
       }
-      update(!slides.length && !isBusy());
+      update(!slides.length && !lifting && !isBusy());
+    };
+
+    // Slides the sheet as a whole from the old bottom edge to the new one
+    const followKeyboard = () => {
+      const from = ground + lift;
+      lifting?.cancel();
+      wrapper.style.removeProperty('--sheet-uncovered');
+      ground = getGround();
+      lift = from - ground;
+      if (Math.abs(lift) <= 1) {
+        lift = 0;
+        lifting = undefined;
+        return;
+      }
+      const {
+        state: { gap: detachedGap },
+        geometry: { covered },
+      } = current.current;
+      if (!detachedGap && -lift > covered) {
+        wrapper.style.setProperty('--sheet-uncovered', `${-lift - covered}px`);
+      }
+      lifting = slideFrom(wrapper, lift);
+      startTracking();
+    };
+
+    const uncoverField = () => {
+      if (lifting) {
+        const slide = getVisibleSlide(drawer, ground, getSlide(wrapper) + getSlide(drawer));
+        if (slide < 1) {
+          for (const { effect } of [lifting, ...slides]) {
+            const keyframes = effect as KeyframeEffect;
+            keyframes.setKeyframes(getKeyframes(getSlide(keyframes.target!) * slide));
+          }
+          update();
+        }
+      }
+      revealFocusedElement(drawer);
     };
 
     const place = (animate: boolean) => {
@@ -501,6 +563,8 @@ export function useSheetScroll(
 
     controls.current = {
       place,
+      followKeyboard,
+      uncoverField,
       follow: () => {
         if (isBusy()) update();
         return isBusy();
@@ -522,7 +586,7 @@ export function useSheetScroll(
     };
   }, [scroller]);
 
-  const { points, origin } = geometry;
+  const { points, origin, covered } = geometry;
   const layoutKey = [...points, origin, gap].join();
   useLayoutEffect(() => {
     if (!scroller) return;
@@ -530,7 +594,7 @@ export function useSheetScroll(
     placed.current = open ? state : null;
     // The sheet enters and exits over its revealed height. A longer way would rush a short sheet.
     const setTravel = () => {
-      const travel = scroller.scrollTop + origin + shadowSize;
+      const travel = scroller.scrollTop + origin + shadowSize + covered;
       scroller.parentElement!.style.setProperty('--sheet-travel', `${travel}px`);
     };
     if (!open) {
@@ -539,6 +603,13 @@ export function useSheetScroll(
       return;
     }
     const moved = previous != null && previous.index !== index;
+    const keyboardChanged = previous?.keyboardViewport !== keyboardViewport;
+    // Not when the browser only pans the page
+    const lifted =
+      previous != null &&
+      controls.current!.isShown() &&
+      previous.keyboardViewport?.height !== keyboardViewport?.height;
+    if (lifted) controls.current!.followKeyboard();
     // The browser's toolbar or the content can resize mid-gesture. Settling catches up with it.
     if (previous && !moved && controls.current!.follow()) return;
     const detent = snapPoints[index];
@@ -546,11 +617,12 @@ export function useSheetScroll(
     const resized =
       previous != null &&
       controls.current!.isShown() &&
-      previous.keyboardViewport === keyboardViewport &&
+      !keyboardChanged &&
       (previous.snapPoints[previous.index] !== detent ||
         (detent === 'auto' && previous.contentHeight !== contentHeight) ||
         (detent === 'peek' && previous.peekHeight !== peekHeight));
-    controls.current!.place(moved || resized);
+    controls.current!.place(moved || resized || lifted);
+    if (keyboardChanged && keyboardViewport) controls.current!.uncoverField();
     if (!previous || !controls.current!.isShown()) setTravel();
   }, [scroller, open, index, layoutKey, keyboardViewport]);
 }

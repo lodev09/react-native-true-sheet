@@ -31,7 +31,8 @@ interface DrawerProps {
   onDismissAttempt: () => void;
   onDrag: () => void;
   onRelease: () => void;
-  onPositionChange: (position: number) => void;
+  // `lift` is the part of the position that's only the keyboard moving the sheet
+  onPositionChange: (position: number, lift: number) => void;
   draggable: boolean;
   dismissible: boolean;
   dismissThreshold: DismissThreshold;
@@ -189,7 +190,12 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
   const dismissDistance =
     dismissThreshold === 'short' ? Math.min(SHORT_DISMISS_DISTANCE, min / 2) : min / 2;
   const scrollable = draggable && open && hydrated;
-  useSheetScroll(scroller, state, { points, origin, dismissDistance });
+  // An attached sheet goes on under the keyboard, which can be translucent or only cover it partly
+  const covered =
+    keyboardViewport && !gap
+      ? Math.max(0, keyboardViewport.layoutHeight - keyboardViewport.top - keyboardViewport.height)
+      : 0;
+  useSheetScroll(scroller, state, { points, origin, dismissDistance, covered });
 
   const serverHeight = getServerHeight(snapPoints[index] ?? 1, gap, maxContentHeight);
   const px = (value: number, server = serverHeight) => (hydrated ? `${value}px` : server);
@@ -204,8 +210,9 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
           {
             ...detachedWrapperStyle,
             'top': keyboardViewport?.top ?? 0,
-            'height': keyboardViewport?.height,
-            'bottom': keyboardViewport ? undefined : 0,
+            'height': keyboardViewport && keyboardViewport.height + covered,
+            'bottom': keyboardViewport && 'auto',
+            '--sheet-covered': `${covered}px`,
             '--sheet-transition': SHEET_TRANSITION,
             '--sheet-gap': `${gap}px`,
             '--sheet-min': px(min),

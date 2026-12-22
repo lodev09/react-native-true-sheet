@@ -70,7 +70,7 @@ import { getDOMElement } from './web/dom';
 import { useIsHydrated } from './web/hydration';
 import { TrueSheetBackground } from './TrueSheetBackground';
 import { getDetentBackgroundIndex, normalizeDetentBackground } from './detentBackgrounds';
-import { revealFocusedElement, useKeyboardViewport } from './web/keyboard';
+import { blurFocusedField, useKeyboardViewport } from './web/keyboard';
 import { observeSheetLayout } from './web/layout';
 import { resolveScrollable } from './scrollable';
 import { Drawer } from './web/drawer';
@@ -154,10 +154,10 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   // the real window through CSS meanwhile (see `serverRenderingCss`).
   const isHydrated = useIsHydrated();
   const windowDimensions = useWindowDimensions();
-  const { width: windowWidth, height: windowHeight } = isHydrated
-    ? windowDimensions
-    : SERVER_WINDOW;
-  const isLandscapeOrTablet = windowWidth >= 600 || windowWidth > windowHeight;
+  const { width: windowWidth } = isHydrated ? windowDimensions : SERVER_WINDOW;
+  // The dimensions exclude the keyboard, which would turn a phone to landscape
+  const fullHeight = isHydrated ? window.innerHeight : SERVER_WINDOW.height;
+  const isLandscapeOrTablet = windowWidth >= 600 || windowWidth > fullHeight;
   const isFormSheet = isLandscapeOrTablet && presentation === 'form';
 
   // A form sheet floats (detached) only on tablet/landscape — mirrors iOS where
@@ -188,7 +188,9 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const [isOpen, setIsOpen] = useState(shouldAutoPresent);
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
-  const keyboardViewport = useKeyboardViewport(isOpen);
+  const drawerContentRef = useRef<HTMLDivElement | null>(null);
+  const keyboardViewport = useKeyboardViewport(isOpen, drawerContentRef);
+  const windowHeight = keyboardViewport?.height ?? fullHeight;
   const isPresentingRef = useRef(shouldAutoPresent);
   // Native's lifecycle state — updated synchronously so calls in the same tick see each other
   const phaseRef = useRef<SheetPhase>(shouldAutoPresent ? 'presenting' : 'dismissed');
@@ -246,7 +248,8 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
 
   const validDetentsRef = useRef(validDetents);
   validDetentsRef.current = validDetents;
-  const drawerContentRef = useRef<HTMLDivElement | null>(null);
+  const dimmedFromRef = useRef(0);
+  dimmedFromRef.current = dimmed ? Math.min(dimmedDetentIndex, validDetents.length - 1) : Infinity;
   const undoExitStartRef = useRef<(() => void) | null>(null);
 
   // Returns null when there's nothing to dismiss. Resolves on didDismiss.
@@ -301,6 +304,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       console.warn(ALREADY_PRESENTED_WARNING);
       return;
     }
+    if (index >= dimmedFromRef.current) blurFocusedField();
     // Batched with a canceled present's close, it keeps the same elements mounted
     undoExitStartRef.current?.();
     undoExitStartRef.current = null;
@@ -507,22 +511,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     scrollableRef,
   ]);
 
-  // Re-reveal the focused field once the sheet settles above the keyboard
-  useEffect(() => {
-    const drawer = drawerContentRef.current;
-    if (!keyboardViewport || !drawer) return undefined;
-    let canceled = false;
-    // Wait for any stack transition before revealing the field.
-    // eslint-disable-next-line no-void
-    void drawer.offsetHeight;
-    Promise.allSettled(drawer.getAnimations().map((a) => a.finished)).then(() => {
-      if (!canceled) revealFocusedElement(drawer);
-    });
-    return () => {
-      canceled = true;
-    };
-  }, [keyboardViewport]);
-
   const effectiveMaxContentHeight = useMemo<number | undefined>(() => {
     if (maxContentHeight !== undefined) return maxContentHeight;
     if (!isFormSheet) return undefined;
@@ -643,14 +631,15 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const isDraggingRef = useRef(false);
 
   const handlePositionChange = useCallback(
-    (position: number) => {
+    (position: number, lift: number) => {
       const geometry = computeDetentGeometry();
-      const { index, detent } = interpolateDetent(geometry, position - geometry.wrapperTop);
+      const sheetTop = position - geometry.wrapperTop - lift;
+      const { index, detent } = interpolateDetent(geometry, sheetTop);
       if (isOpenRef.current && !isPresentingRef.current) {
-        const { effectiveH, positions, wrapperTop } = geometry;
+        const { effectiveH, positions } = geometry;
         setDisplayedBackgroundIndex((current) =>
           getDetentBackgroundIndex(
-            effectiveH - (position - wrapperTop),
+            effectiveH - sheetTop,
             positions.map((top) => effectiveH - top),
             current
           )
