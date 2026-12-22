@@ -342,13 +342,27 @@ export function useSheetScroll(
       else if (!past && !falling) scroller.removeAttribute('data-truesheet-snapping');
     };
 
+    // With a detent to snap to, the browser takes the sheet up on release before it slides out
+    const aimTouch = (velocity: number) => {
+      if (isPastDismiss(deliberate ? velocity : 0)) {
+        scroller.setAttribute('data-truesheet-snapping', 'off');
+      } else if (deliberate) {
+        scroller.removeAttribute('data-truesheet-snapping');
+      }
+    };
+
     const settle = () => {
       window.clearTimeout(idleTimer);
       const {
         state: { open: isOpen, draggable, index: active, keyboardViewport: keyboard },
         geometry: { points },
       } = current.current;
-      if (!isOpen || !visible || touch || mouse || (wheel && !wheeled)) return;
+      if (!isOpen || !visible || mouse || (wheel && !wheeled)) return;
+      if (touch) {
+        // A finger that stops doesn't flick
+        aimTouch(0);
+        return;
+      }
       const next = draggable ? closestIndex(points, scroller.scrollTop, active) : active;
       if (wheeled) {
         if (Math.abs(scroller.scrollTop - points[next]!) > 1) {
@@ -377,8 +391,9 @@ export function useSheetScroll(
         geometry: { points, origin },
       } = current.current;
       if (!isOpen) {
-        // A fling can go on for a frame
-        scroller.scrollTop = left;
+        // A fling can go on for a frame, but not back up
+        if (scroller.scrollTop > left) scroller.scrollTop = left;
+        else left = scroller.scrollTop;
         return;
       }
       const rest = points[active]!;
@@ -393,17 +408,15 @@ export function useSheetScroll(
       const drag = touch ?? mouse;
       if (drag) {
         const hold = dismissThreshold === 'short' ? ATTEMPT_DISTANCE : HOLD_DISTANCE;
-        if (Math.abs(scroller.scrollTop - drag.offset) >= hold) {
-          deliberate = true;
-          if (touch) scroller.removeAttribute('data-truesheet-snapping');
-        }
+        if (Math.abs(scroller.scrollTop - drag.offset) >= hold) deliberate = true;
         dragging = true;
         trackMotion(event.timeStamp);
+        if (touch) aimTouch(motion.velocity);
         onDrag();
-      } else {
-        if (wheeled) aimWheel(scroller.scrollTop + origin < reveal);
-        scheduleSettle();
+      } else if (wheeled) {
+        aimWheel(scroller.scrollTop + origin < reveal);
       }
+      if (!mouse) scheduleSettle();
       update();
       const exits = scroller.getAttribute('data-truesheet-snapping') === 'exit';
       if (exits && scroller.scrollTop < EXIT_DISTANCE) onDismiss();

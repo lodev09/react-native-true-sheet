@@ -189,7 +189,7 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
   const points = heights.map((height) => height + gap - origin);
   const dismissDistance =
     dismissThreshold === 'short' ? Math.min(SHORT_DISMISS_DISTANCE, min / 2) : min / 2;
-  const scrollable = draggable && open && hydrated;
+  const scrollable = draggable && hydrated;
   // An attached sheet goes on under the keyboard, which can be translucent or only cover it partly
   const covered =
     keyboardViewport && !gap

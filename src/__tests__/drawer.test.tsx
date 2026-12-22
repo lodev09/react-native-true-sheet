@@ -290,6 +290,19 @@ describe('web drawer', () => {
     expect(snaps()).toEqual([0, 294, 686]);
   });
 
+  it('keeps the overflow of a closing sheet', () => {
+    const result = render(sheet(drawerState()));
+    const fixed = () =>
+      result.UNSAFE_root.findByProps({ 'data-truesheet-scroll': 'live' }).props[
+        'data-truesheet-fixed'
+      ];
+    expect(fixed()).toBeUndefined();
+    result.rerender(sheet({ ...drawerState(), open: false }));
+    expect(fixed()).toBeUndefined();
+    result.rerender(sheet({ ...drawerState(), draggable: false }));
+    expect(fixed()).toBe('');
+  });
+
   it('adopts its styles once instead of rendering a <style>', () => {
     const { document } = window;
     const replaceSync = jest.fn();
@@ -561,7 +574,9 @@ describe('web scroll snapping', () => {
     expect(travel()).toEqual(['--sheet-travel', '210px']);
     // The fling that dismissed it goes on for a frame
     scrollTo(180);
-    expect(scroller.scrollTop).toBe(200);
+    expect(scroller.scrollTop).toBe(180);
+    scrollTo(190);
+    expect(scroller.scrollTop).toBe(180);
   });
 
   it('stays at its detent while its screen is hidden', () => {
@@ -777,6 +792,42 @@ describe('web scroll snapping', () => {
     fire('touchstart');
     scrollTo(276);
     expect(snapping()).toBeUndefined();
+  });
+
+  it.each([
+    { threshold: 'half', distance: 150 },
+    { threshold: 'short', distance: 56 },
+  ] as const)('lets go of the sheet for a touch past the $threshold threshold', (item) => {
+    const { threshold, distance } = item;
+    const { scroller, state, fire, lift, scrollTo, idle } = setup({
+      ...drawerState(),
+      dismissThreshold: threshold,
+    });
+    const snapping = () => scroller.getAttribute('data-truesheet-snapping');
+    fire('touchstart');
+    scrollTo(310 - distance, 10000);
+    expect(snapping()).toBeUndefined();
+    scrollTo(299 - distance, 20000);
+    expect(snapping()).toBe('off');
+    idle();
+    expect(snapping()).toBe('off');
+    scrollTo(290, 30000);
+    expect(snapping()).toBeUndefined();
+    scrollTo(299 - distance, 40000);
+    lift(50000);
+    expect(snapping()).toBe('off');
+    expect(state.onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the speed of a touch only until the finger stops', () => {
+    const { scroller, state, fire, lift, scrollTo, idle } = setup();
+    fire('touchstart');
+    scrollTo(230, 60);
+    expect(scroller.getAttribute('data-truesheet-snapping')).toBe('off');
+    idle();
+    expect(scroller.getAttribute('data-truesheet-snapping')).toBeUndefined();
+    lift(200);
+    expect(state.onDismiss).not.toHaveBeenCalled();
   });
 
   it('preserves momentum when the browser toolbar hides during a snap', () => {

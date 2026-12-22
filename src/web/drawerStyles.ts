@@ -32,11 +32,17 @@ export const drawerStyles = /* css */ `
 /* With nothing to scroll, a swipe would pan the page behind. Inner scroll views still pan. */
 [data-truesheet-fixed] {
   overflow: hidden;
+}
+
+/* Hiding the overflow of a closing sheet too would undo the last of its fling in Chrome */
+[data-truesheet-fixed],
+[data-open='false'] > [data-truesheet-scroll] {
   touch-action: pinch-zoom;
 }
 
 [data-truesheet-fixed],
-[data-truesheet-snapping='off'] {
+[data-truesheet-snapping='off'],
+[data-open='false'] > [data-truesheet-scroll] {
   scroll-snap-type: none;
 }
 
