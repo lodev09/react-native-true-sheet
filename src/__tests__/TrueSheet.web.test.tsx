@@ -246,6 +246,45 @@ describe('web present and dismiss', () => {
     expect(sheet.UNSAFE_getByType(Drawer.Root).props.open).toBe(true);
   });
 
+  it('clears the exit start when a canceled present reopens in the same batch', async () => {
+    const properties = new Map<string, string>();
+    const overlay = Object.assign(new MockElement(), {
+      style: { opacity: '1' },
+      hasAttribute: () => true,
+    });
+    const wrapper = {
+      previousElementSibling: overlay,
+      style: {
+        setProperty: (name: string, value: string) => properties.set(name, value),
+        removeProperty: (name: string) => properties.delete(name),
+      },
+    };
+    const { getComputedStyle } = global;
+    Object.assign(global, {
+      getComputedStyle: () => ({ transform: 'matrix(1, 0, 0, 1, 0, 500)', opacity: '0' }),
+    });
+    const closest = jest
+      .spyOn(MockElement.prototype, 'closest')
+      .mockReturnValue(wrapper as unknown as null);
+    try {
+      const sheet = setup(-1);
+      await act(async () => {
+        sheet.ref.current!.present(0);
+      });
+      await act(async () => {
+        sheet.ref.current!.dismiss();
+        expect(properties.size).toBe(1);
+        expect(overlay.style.opacity).toBe('0');
+        sheet.ref.current!.present(0);
+      });
+      expect(properties.size).toBe(0);
+      expect(overlay.style.opacity).toBe('1');
+    } finally {
+      closest.mockRestore();
+      Object.assign(global, { getComputedStyle });
+    }
+  });
+
   it('emits willPresent with the reopened detent when the close and reopen batch', async () => {
     const sheet = setup(0);
     const onWillPresent = jest.fn();

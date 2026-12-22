@@ -152,6 +152,45 @@ describe('web drawer', () => {
     expect(wrapper()['data-animated']).toBe(true);
   });
 
+  it('keeps the active index while the active detent is replaced', () => {
+    const state = { ...drawerState(), activeSnapPoint: 0.6 };
+    const result = render(sheet(state));
+    const reveal = () =>
+      result.UNSAFE_root.findByProps({ 'data-truesheet-scroll': 'live' }).props.style[
+        '--truesheet-reveal'
+      ];
+    expect(reveal()).toBe('600px');
+    result.rerender(sheet({ ...state, snapPoints: [0.3, 0.7, 1] }));
+    expect(reveal()).toBe('700px');
+    result.rerender(sheet({ ...state, snapPoints: [0.3] }));
+    expect(reveal()).toBe('300px');
+  });
+
+  it('adopts its styles once instead of rendering a <style>', () => {
+    const { document } = window;
+    const replaceSync = jest.fn();
+    const root = { adoptedStyleSheets: [] as unknown[] };
+    Object.assign(global, {
+      document: root,
+      CSSStyleSheet: class {
+        replaceSync = replaceSync;
+      },
+    });
+    try {
+      const result = render(
+        <>
+          {sheet(drawerState())}
+          {sheet(drawerState())}
+        </>
+      );
+      expect(root.adoptedStyleSheets).toHaveLength(1);
+      expect(replaceSync).toHaveBeenCalledTimes(1);
+      expect(result.UNSAFE_root.findAllByType('style' as never)).toHaveLength(0);
+    } finally {
+      Object.assign(global, { document });
+    }
+  });
+
   it('passes taps through below the dim detent and collapses a locked sheet on a dim tap', () => {
     const state = drawerState();
     const result = render(sheet(state));
@@ -176,21 +215,35 @@ describe('web scroll snapping', () => {
     clientX: 0,
     target: { closest: () => null },
   };
-  const mouseMove = { clientX: 0, pointerId: 1, target: { hasPointerCapture: () => false } };
+  const mouseMove = {
+    buttons: 1,
+    clientX: 0,
+    pointerId: 1,
+    target: { hasPointerCapture: () => false },
+  };
+
+  const { getComputedStyle } = global;
 
   beforeEach(() => {
     jest.useFakeTimers();
+    global.getComputedStyle = (() => ({
+      userSelect: 'none',
+    })) as unknown as typeof getComputedStyle;
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    global.getComputedStyle = getComputedStyle;
+  });
 
   function setup(state = drawerState()) {
-    const events: Record<string, (event: object) => void> = {};
-    const node = {
-      addEventListener: (name: string, handler: (event: object) => void) => {
-        events[name] = handler;
-      },
-      getAnimations: () => [],
+    type Events = Record<string, (event: object) => void>;
+    const listen = (events: Events) => (name: string, handler: (event: object) => void) => {
+      events[name] = handler;
     };
+    const events: Events = {};
+    const node = { addEventListener: listen(events), getAnimations: () => [] };
+    const touched = { events: {} as Events, addEventListener: listen({}) };
+    touched.addEventListener = listen(touched.events);
     Object.assign(window, {
       addEventListener: node.addEventListener,
       matchMedia: () => ({ matches: false }),
@@ -199,12 +252,14 @@ describe('web scroll snapping', () => {
     const drawer = {
       ...node,
       parentElement: node,
+      contains: () => true,
       querySelector: jest.fn(),
-      getBoundingClientRect: () => ({ top: 1000 - scroller.scrollTop }),
+      getBoundingClientRect: jest.fn(() => ({ top: 1000 - scroller.scrollTop })),
     };
     const scroller = {
       ...node,
       clientHeight: 1000,
+      contains: jest.fn((_: unknown) => true),
       toggleAttribute: jest.fn(),
       setAttribute: (key: string, value: string) => attributes.set(key, value),
       removeAttribute: jest.fn((key: string) => attributes.delete(key)),
@@ -225,13 +280,22 @@ describe('web scroll snapping', () => {
         useSheetScroll(
           scroller as unknown as HTMLDivElement,
           props,
-          [props.contentHeight, 600, 1000].slice(0, props.snapPoints.length)
+          [props.contentHeight, 600, 1000].slice(0, props.snapPoints.length),
+          window.innerHeight
         ),
       { initialProps: state }
     );
     const fire = (type: string, timeStamp = 0, event = {}) =>
-      act(() => events[type]!({ type, timeStamp, touches: [{ clientY: 700 }], ...event }));
-    return { scroller, drawer, state, overlay, fire, ...result };
+      act(() =>
+        events[type]!({
+          type,
+          timeStamp,
+          target: touched,
+          touches: type === 'touchend' ? [] : [{ clientY: 700 }],
+          ...event,
+        })
+      );
+    return { scroller, drawer, touched, state, overlay, fire, ...result };
   }
 
   it('animates intrinsic auto changes but follows the keyboard and user input directly', () => {
@@ -737,7 +801,7 @@ describe('web scroll snapping', () => {
   });
 
   it('blocks keyboard scrolling of the sheet but not of fields or inner scroll views', () => {
-    const { fire } = setup();
+    const { scroller, fire } = setup();
     const press = (key: string, target: object) => {
       const event = { key, target: { closest: () => null, ...target }, preventDefault: jest.fn() };
       fire('keydown', 0, event);
@@ -746,15 +810,96 @@ describe('web scroll snapping', () => {
     expect(press('PageUp', { parentElement: null })).toHaveBeenCalled();
     expect(press('a', { parentElement: null })).not.toHaveBeenCalled();
     expect(press('Home', { closest: () => ({}) })).not.toHaveBeenCalled();
-    const { getComputedStyle } = global;
     Object.assign(global, { getComputedStyle: () => ({ overflowY: 'auto' }) });
-    try {
-      expect(
-        press('ArrowDown', { scrollHeight: 500, clientHeight: 200, parentElement: null })
-      ).not.toHaveBeenCalled();
-    } finally {
-      Object.assign(global, { getComputedStyle });
+    expect(
+      press('ArrowDown', { scrollHeight: 500, clientHeight: 200, parentElement: null })
+    ).not.toHaveBeenCalled();
+    scroller.contains.mockReturnValue(false);
+    expect(press('PageUp', { parentElement: null })).not.toHaveBeenCalled();
+  });
+
+  it('emits the new position when only the viewport height changes', () => {
+    const { drawer, state, rerender } = setup();
+    drawer.getBoundingClientRect.mockReturnValue({ top: 200 });
+    rerender({ ...state, keyboardViewport: { height: 500, top: 0, layoutHeight: 1000 } });
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(200);
+  });
+
+  it('rests on the exact detent when the browser rounds the scroll offset', () => {
+    const { scroller, fire } = setup({ ...drawerState(), contentHeight: 281.667 });
+    scroller.scrollTop = 282;
+    fire('scroll');
+    expect(scroller.style.setProperty).toHaveBeenLastCalledWith('--truesheet-reveal', '281.667px');
+  });
+
+  it('leaves selectable text to the browser', () => {
+    const { scroller, fire } = setup();
+    const text = { closest: () => null };
+    Object.assign(global, {
+      getComputedStyle: (element: unknown) => ({ userSelect: element === text ? 'text' : 'none' }),
+    });
+    fire('pointerdown', 0, { ...mouseDown, target: text, clientY: 700 });
+    const preventDefault = jest.fn();
+    fire('selectstart', 0, { preventDefault });
+    expect(preventDefault).not.toHaveBeenCalled();
+    fire('pointermove', 10, { ...mouseMove, clientY: 600 });
+    expect(scroller.scrollTop).toBe(300);
+  });
+
+  it('does not lock scrolling on a press on a native select', () => {
+    const { scroller, fire } = setup();
+    fire('pointerdown', 0, { ...mouseDown, target: { closest: () => ({ tagName: 'SELECT' }) } });
+    expect(scroller.getAttribute('data-truesheet-selecting')).toBeUndefined();
+  });
+
+  it.each(['contextmenu', 'pointermove'])(
+    'ends a mouse press on %s when the release never arrives',
+    (type) => {
+      const { scroller, fire } = setup();
+      fire('pointerdown', 0, { ...mouseDown, clientY: 700 });
+      fire(type, 10, { ...mouseMove, buttons: 0, clientY: 700 });
+      fire('pointermove', 20, { ...mouseMove, clientY: 600 });
+      expect(scroller.scrollTop).toBe(300);
+      expect(scroller.setPointerCapture).not.toHaveBeenCalled();
     }
+  );
+
+  it('ends the drag when the touched element unmounts', () => {
+    const { scroller, touched, state, fire } = setup();
+    fire('touchstart');
+    scroller.scrollTop -= 200;
+    fire('scroll');
+    const release = { type: 'touchend', timeStamp: 1000, target: touched, touches: [] };
+    act(() => touched.events.touchend!(release));
+    expect(state.onRelease).not.toHaveBeenCalled();
+    scroller.contains.mockReturnValue(false);
+    act(() => touched.events.touchend!(release));
+    expect(state.onRelease).toHaveBeenCalledTimes(1);
+    expect(state.onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps dragging until the last finger lifts', () => {
+    const { scroller, state, fire } = setup();
+    fire('touchstart');
+    scroller.scrollTop -= 200;
+    fire('scroll');
+    fire('touchend', 500, { touches: [{ clientY: 700 }] });
+    expect(state.onRelease).not.toHaveBeenCalled();
+    expect(state.onDismiss).not.toHaveBeenCalled();
+    scroller.scrollTop = 300;
+    fire('scroll');
+    fire('touchend', 1000);
+    expect(state.onRelease).toHaveBeenCalledTimes(1);
+    expect(state.onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('returns an undraggable sheet to its detent when the browser scrolls to a field', () => {
+    const { scroller, state, fire } = setup({ ...drawerState(), draggable: false });
+    scroller.scrollTop = 580;
+    fire('scroll');
+    expect(scroller.scrollTop).toBe(300);
+    fire('scrollend');
+    expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
   });
 
   it('reports a single blocked dismissal on release', () => {

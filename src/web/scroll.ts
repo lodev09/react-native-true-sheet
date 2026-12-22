@@ -14,14 +14,33 @@ const WHEEL_RESISTANCE = 0.08;
 const WHEEL_TICK_GAP = 90; // ms
 const WHEEL_SETTLE_DURATION = 180; // ms
 
+const getUserSelect = (element: Element) => {
+  const { userSelect, webkitUserSelect } = getComputedStyle(element);
+  return userSelect || webkitUserSelect;
+};
+
+// Text that opts back into selection, like `<Text selectable>`. Not every browser
+// inherits `user-select`, so 'auto' defers to the parent.
+const isSelectable = (pressed: Element, drawer: Element) => {
+  if (!drawer.contains(pressed)) return false;
+  let element = pressed;
+  while (element !== drawer && getUserSelect(element) === 'auto') {
+    element = element.parentElement!;
+  }
+  if (element === drawer) return false;
+  const value = getUserSelect(element);
+  return value !== 'none' && value !== getUserSelect(drawer);
+};
+
 export function useSheetScroll(
   scroller: HTMLDivElement | null,
   drawerState: DrawerState,
-  offsets: number[]
+  offsets: number[],
+  viewportHeight: number
 ) {
   const inputs = { state: drawerState, points: offsets };
   const current = useRef(inputs);
-  const { open, index: activeIndex } = drawerState;
+  const { open, index: activeIndex, keyboardViewport } = drawerState;
   const target = offsets[activeIndex] ?? 0;
   const moving = useRef(false);
   const wheelSnap = useRef(false);
@@ -32,13 +51,18 @@ export function useSheetScroll(
   useLayoutEffect(() => {
     const prev = current.current;
     if (scroller && open && prev.points[prev.state.index] !== target) {
+      const detent = drawerState.snapPoints[activeIndex];
+      const prevDetent = prev.state.snapPoints[prev.state.index];
+      const contentResized =
+        detent === 'auto' &&
+        prevDetent === 'auto' &&
+        prev.state.contentHeight > 0 &&
+        prev.state.contentHeight !== drawerState.contentHeight;
+      const detentReplaced = prev.state.index === activeIndex && prevDetent !== detent;
       const resize =
         prev.state.open &&
-        prev.state.activeSnapPoint === 'auto' &&
-        drawerState.activeSnapPoint === 'auto' &&
-        prev.state.contentHeight > 0 &&
-        prev.state.contentHeight !== drawerState.contentHeight &&
-        prev.state.keyboardViewport === drawerState.keyboardViewport;
+        prev.state.keyboardViewport === keyboardViewport &&
+        (contentResized || detentReplaced);
       scroller.toggleAttribute('data-truesheet-resizing', resize);
     }
     current.current = inputs;
@@ -77,7 +101,10 @@ export function useSheetScroll(
 
     const update = () => {
       const { state, points } = current.current;
-      const offset = scrollOffset();
+      const scrolled = scrollOffset();
+      // WebKit rounds scrollTop to whole pixels
+      const nearest = points[closestIndex(points, scrolled, state.index)]!;
+      const offset = Math.abs(nearest - scrolled) < 1 ? nearest : scrolled;
       const lowest = Math.min(...points);
       const highest = Math.max(...points);
       const resist = (distance: number) =>
@@ -138,7 +165,7 @@ export function useSheetScroll(
     const settle = (direction: number, fromWheel = false) => {
       const { state, points } = current.current;
       const offset = scroller.scrollTop;
-      let index = closestIndex(points, offset, state.index);
+      let index = state.draggable ? closestIndex(points, offset, state.index) : state.index;
       if (index === state.index && direction) {
         index = Math.max(0, Math.min(points.length - 1, index + direction));
       }
@@ -225,6 +252,11 @@ export function useSheetScroll(
     const onScroll = (event: Event) => {
       const { state, points } = current.current;
       if (!state.open || !points.length || !scroller.clientHeight) return;
+      // The browser can still scroll a locked sheet to reveal a focused field.
+      if (!state.draggable && !moving.current && !touch && !mouse) {
+        const rest = points[state.index]!;
+        if (Math.abs(scroller.scrollTop - rest) > 1) scroller.scrollTop = rest;
+      }
       const interactive = !moving.current && state.draggable && (touch || mouse || wheel);
       if (interactive) {
         if (Math.abs(scroller.scrollTop - points[state.index]!) > 1) {
@@ -259,9 +291,10 @@ export function useSheetScroll(
     };
 
     const startTouch = (event: TouchEvent) => {
+      const { state, points } = current.current;
+      if (!state.draggable) return;
       wheel = undefined;
       wheelInput = false;
-      const { state, points } = current.current;
       const offset = scroller.scrollTop;
       scroller.style.scrollSnapType = 'y mandatory';
       // Limit native momentum to the current marker until the drag is deliberate.
@@ -276,6 +309,12 @@ export function useSheetScroll(
       moving.current = false;
       attempted = false;
       touchViewport.current = null;
+      for (const type of ['touchmove', 'touchend', 'touchcancel'] as const) {
+        event.target!.addEventListener(type, onDetachedTouch as EventListener, {
+          passive: true,
+          signal,
+        });
+      }
     };
     const moveTouch = (event: TouchEvent) => {
       if (!touch) return;
@@ -295,16 +334,30 @@ export function useSheetScroll(
       }
     };
     const endTouch = (event: TouchEvent) => {
-      const start = touch;
+      if (!touch) return;
+      const remaining = Array.from(event.touches).find((item) =>
+        scroller.contains(item.target as Node)
+      );
+      if (remaining) {
+        touch = { offset: scroller.scrollTop, y: remaining.clientY };
+        return;
+      }
       touch = undefined;
       const dragged = dragging;
       release();
-      if (dragged && start && event.type === 'touchend') {
+      if (dragged && event.type === 'touchend') {
         if (shouldDismiss(releaseVelocity(event.timeStamp)))
           return current.current.state.onDismiss();
       }
       if (dragged) scheduleFinish();
       else scroller.removeAttribute('data-truesheet-hold');
+    };
+    // Touch events stay on the element first touched. If a drag unmounts it, they stop
+    // bubbling to the scroller.
+    const onDetachedTouch = (event: TouchEvent) => {
+      if (scroller.contains(event.target as Node)) return;
+      if (event.type === 'touchmove') moveTouch(event);
+      else endTouch(event);
     };
 
     // Desktop browsers don't pan overflow containers on a mouse drag.
@@ -318,8 +371,10 @@ export function useSheetScroll(
       )
         return;
       const pressed = event.target as HTMLElement;
-      if (pressed.closest(EDITABLE)) {
-        scroller.setAttribute('data-truesheet-selecting', '');
+      const field = pressed.closest(EDITABLE);
+      if (field || isSelectable(pressed, drawer)) {
+        // A native select's popup can swallow the release that clears this.
+        if (field?.tagName !== 'SELECT') scroller.setAttribute('data-truesheet-selecting', '');
         return;
       }
       // A press on an inner scrollbar, between the padding and border edges. Presses outside
@@ -341,6 +396,8 @@ export function useSheetScroll(
       if (mouse) event.preventDefault();
     };
     const moveMouse = (event: PointerEvent) => {
+      // A context menu or native popup can swallow the release.
+      if (!event.buttons) return endMouse(event);
       if (!mouse) return;
       const delta = mouse.y - Math.max(0, Math.min(event.clientY, window.innerHeight));
       if (!suppressClick) {
@@ -363,7 +420,7 @@ export function useSheetScroll(
       }
       scroller.scrollTop = mouse.offset + delta;
     };
-    const endMouse = (event: PointerEvent) => {
+    const endMouse = (event: MouseEvent) => {
       scroller.removeAttribute('data-truesheet-selecting');
       if (!mouse) return;
       const start = mouse;
@@ -393,6 +450,7 @@ export function useSheetScroll(
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       if (!SCROLL_KEYS.has(event.key)) return;
       const focused = event.target as HTMLElement;
+      if (!scroller.contains(focused)) return;
       if (focused.closest(event.key === ' ' ? `${EDITABLE},button,summary` : EDITABLE)) return;
       for (
         let node: HTMLElement | null = focused;
@@ -439,7 +497,9 @@ export function useSheetScroll(
     window.addEventListener('pointerup', endMouse, { signal });
     window.addEventListener('pointercancel', endMouse, { signal });
     scroller.addEventListener('click', onClick, { capture: true, signal });
-    scroller.addEventListener('keydown', onKeyDown, { signal });
+    scroller.addEventListener('contextmenu', endMouse, { signal });
+    // On the window, after the content's React handlers have had the key.
+    window.addEventListener('keydown', onKeyDown, { signal });
     wrapper.addEventListener('animationstart', startTracking, { signal });
     wrapper.addEventListener('transitionrun', startTracking, { signal });
     size.addEventListener(
@@ -509,4 +569,9 @@ export function useSheetScroll(
     sync.current?.();
     return undefined;
   }, [scroller, open, activeIndex, target]);
+
+  // The sheet's top follows the viewport's bottom edge without scrolling.
+  useLayoutEffect(() => {
+    if (open) sync.current?.();
+  }, [open, viewportHeight, keyboardViewport]);
 }

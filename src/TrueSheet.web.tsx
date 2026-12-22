@@ -247,6 +247,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const validDetentsRef = useRef(validDetents);
   validDetentsRef.current = validDetents;
   const drawerContentRef = useRef<HTMLDivElement | null>(null);
+  const undoExitStartRef = useRef<(() => void) | null>(null);
 
   // Returns null when there's nothing to dismiss. Resolves on didDismiss.
   const dismissSheet = useCallback((): Promise<void> | null => {
@@ -255,12 +256,19 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       const wrapper = drawerContentRef.current?.closest<HTMLElement>('[data-truesheet-wrapper]');
       if (wrapper) {
         // Radix switches keyframes on close. Preserve the interrupted entry's current frame.
-        const overlay = wrapper.previousElementSibling;
+        const sibling = wrapper.previousElementSibling;
+        const overlay =
+          sibling instanceof HTMLElement && sibling.hasAttribute('data-truesheet-overlay')
+            ? sibling
+            : null;
+        const opacity = overlay?.style.opacity ?? '';
         const transform = getComputedStyle(wrapper).transform;
-        if (overlay instanceof HTMLElement && overlay.hasAttribute('data-truesheet-overlay')) {
-          overlay.style.opacity = getComputedStyle(overlay).opacity;
-        }
+        if (overlay) overlay.style.opacity = getComputedStyle(overlay).opacity;
         wrapper.style.setProperty('--sheet-exit-from', transform);
+        undoExitStartRef.current = () => {
+          if (overlay) overlay.style.opacity = opacity;
+          wrapper.style.removeProperty('--sheet-exit-from');
+        };
       }
     }
     settle(resolvePresentRef);
@@ -293,6 +301,9 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       console.warn(ALREADY_PRESENTED_WARNING);
       return;
     }
+    // Batched with a canceled present's close, it keeps the same elements mounted
+    undoExitStartRef.current?.();
+    undoExitStartRef.current = null;
     phaseRef.current = 'presenting';
     isPresentingRef.current = true;
     presentRequestRef.current += 1;

@@ -155,7 +155,25 @@ export const drawerStyles = /* css */ `
     cursor: grab;
   }
   [data-truesheet-drawer] {
+    -webkit-user-select: none;
     user-select: none;
   }
 }
 `;
+
+export const canAdoptStyles = () =>
+  typeof document !== 'undefined' && 'adoptedStyleSheets' in document;
+
+let sheet: CSSStyleSheet | undefined;
+
+// A content security policy can block inline <style> elements, but not adopted sheets.
+export const adoptDrawerStyles = () => {
+  if (!canAdoptStyles()) return;
+  if (!sheet) {
+    sheet = new CSSStyleSheet();
+    sheet.replaceSync(drawerStyles);
+  }
+  if (!document.adoptedStyleSheets.includes(sheet)) {
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  }
+};

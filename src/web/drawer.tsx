@@ -2,6 +2,7 @@ import {
   createContext,
   forwardRef,
   useContext,
+  useInsertionEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -18,7 +19,7 @@ import { adjacentStops, getDetentGeometry, getServerHeight } from './detents';
 import { useIsHydrated } from './hydration';
 import type { KeyboardViewport } from './keyboard';
 import { useSheetScroll } from './scroll';
-import { drawerStyles } from './drawerStyles';
+import { adoptDrawerStyles, canAdoptStyles, drawerStyles } from './drawerStyles';
 
 interface DrawerProps {
   open: boolean;
@@ -55,22 +56,27 @@ const Context = createContext<DrawerState | null>(null);
 
 function Root(props: DrawerProps) {
   const overlay = useRef<HTMLDivElement>(null);
-  const index =
-    props.activeSnapPoint == null
-      ? 0
-      : Math.max(0, props.snapPoints.indexOf(props.activeSnapPoint));
+  const hydrated = useIsHydrated();
+  // When the active detent is replaced, the parent falls back to the same index a commit later.
+  const lastIndex = useRef(0);
+  const found = props.activeSnapPoint == null ? 0 : props.snapPoints.indexOf(props.activeSnapPoint);
+  if (found >= 0) lastIndex.current = found;
+  const index = Math.max(0, Math.min(lastIndex.current, props.snapPoints.length - 1));
   const presented = useRef(false);
   const animated = useRef(props.initialAnimated);
   if (!props.open) animated.current = presented.current || props.initialAnimated;
   useLayoutEffect(() => {
     if (props.open) presented.current = true;
   }, [props.open]);
+  useInsertionEffect(adoptDrawerStyles, []);
 
   return (
     <Dialog.Root open={props.open} modal={false} onOpenChange={props.onDismiss}>
-      <style href="true-sheet-drawer" precedence="default">
-        {drawerStyles}
-      </style>
+      {(!hydrated || !canAdoptStyles()) && (
+        <style href="true-sheet-drawer" precedence="default">
+          {drawerStyles}
+        </style>
+      )}
       <Context.Provider value={{ ...props, overlay, index, animated: animated.current }}>
         {props.children}
       </Context.Provider>
@@ -176,7 +182,7 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
   const target = points[index] ?? 0;
   const { lower, upper } = adjacentStops(points, target);
   const serverHeight = getServerHeight(snapPoints[index] ?? 1, gap, maxContentHeight);
-  useSheetScroll(scroller, state, points);
+  useSheetScroll(scroller, state, points, windowH);
 
   return (
     <Presence present={open}>
@@ -203,6 +209,8 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
           style={
             {
               'overflowY': draggable ? 'auto' : 'hidden',
+              // With nothing to scroll, a swipe would pan the page behind. Inner scroll views still pan.
+              'touchAction': draggable ? undefined : 'pinch-zoom',
               '--truesheet-reveal': hydrated ? `${target}px` : `calc(${serverHeight} + ${gap}px)`,
             } as CSSProperties
           }
