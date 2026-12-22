@@ -85,7 +85,7 @@ export const drawerStyles = /* css */ `
 
 [data-truesheet-footer-track] {
   position: absolute;
-  inset: var(--sheet-min) 0 0;
+  inset: auto 0 0;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;

@@ -107,7 +107,8 @@ export function useSheetScroll(
       const height = Math.max(lowest, Math.min(highest, reveal)) - props.gap;
       body.style.height = `${height}px`;
 
-      const raised = props.gap > 0 && reveal > lowest + 1;
+      // From the first frame of a slide, as the footer needs the full height to rest at the bottom
+      const raised = props.gap > 0 && Math.max(reveal, offset + origin) > lowest + 1;
       scroller.toggleAttribute('data-truesheet-raised', raised);
       scroller.toggleAttribute('data-truesheet-moving', !resting);
       // Mobile Safari only pans from a scroller that accepts touches itself. At rest, clip its hit
@@ -145,16 +146,13 @@ export function useSheetScroll(
     // Jumps to the offset, then plays the distance back as a transform. Unlike a smooth scroll,
     // it has the sheet's own curve in every browser and can't fight snapping.
     const moveTo = (offset: number, animate: boolean) => {
-      const {
-        geometry: { points, origin },
-      } = current.current;
+      const props = current.current;
       const from = reveal;
-      const to = offset + origin;
+      const to = offset + props.geometry.origin;
       for (const slide of slides) slide.cancel();
       slides = [];
       scroller.scrollTop = offset;
       if (animate && Math.abs(to - from) > 1) {
-        const lowest = origin + Math.min(...points);
         const slideFrom = (element: Element, y: number) =>
           element.animate(
             { translate: [`0 ${y}px`, '0 0'] },
@@ -164,7 +162,10 @@ export function useSheetScroll(
         slides = [slideFrom(drawer, to - from)];
         // The footer stays at the bottom edge while the sheet slides under it
         const footer = drawer.querySelector('[data-truesheet-footer]');
-        if (footer) slides.push(slideFrom(footer, Math.max(lowest, from) - Math.max(lowest, to)));
+        if (footer) {
+          const lowest = parseFloat(getComputedStyle(footer.parentElement!).top) + props.state.gap;
+          slides.push(slideFrom(footer, Math.max(lowest, from) - Math.max(lowest, to)));
+        }
         startTracking();
       }
       update(!slides.length && !isBusy());

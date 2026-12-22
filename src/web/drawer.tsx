@@ -263,10 +263,13 @@ function Body({ children }: { children: ReactNode }) {
   return <div data-truesheet-body="">{children}</div>;
 }
 
-/** Pinned to the bottom edge while the sheet moves, down to its lowest detent. */
-function Footer({ children }: { children: ReactNode }) {
+/**
+ * Pinned to the bottom edge while the sheet moves, down to its lowest detent. In a sheet shorter
+ * than `minBottom`, the footer is pushed off that edge instead of covering what's above it.
+ */
+function Footer({ minBottom, children }: { minBottom: number; children: ReactNode }) {
   return (
-    <div data-truesheet-footer-track="">
+    <div data-truesheet-footer-track="" style={{ top: `max(var(--sheet-min), ${minBottom}px)` }}>
       <div data-truesheet-footer="">
         <div>{children}</div>
       </div>

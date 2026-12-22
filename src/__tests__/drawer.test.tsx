@@ -283,7 +283,11 @@ describe('web scroll snapping', () => {
     Object.assign(window, { addEventListener: node.addEventListener });
     const attributes = new Map<string, string>();
     const body = { style: { height: '' } };
-    const footer = { animate: jest.fn((_: { translate: string[] }) => ({ cancel: jest.fn() })) };
+    const footer = {
+      // Where the footer's bottom edge stops following the bottom of the screen
+      parentElement: { top: '300px' },
+      animate: jest.fn((_: { translate: string[] }) => ({ cancel: jest.fn() })),
+    };
     const drawer = {
       contains: () => true,
       animate,
@@ -310,6 +314,7 @@ describe('web scroll snapping', () => {
     };
     global.getComputedStyle = ((element: unknown) => ({
       overflowY: (element as { overflowY?: string }).overflowY ?? 'visible',
+      top: (element as { top?: string }).top,
       translate: slide.y ? `0px ${slide.y}px` : 'none',
     })) as unknown as typeof getComputedStyle;
     const overlay = { style: { opacity: '' } };
@@ -510,6 +515,24 @@ describe('web scroll snapping', () => {
     expect(drawer.animate).toHaveBeenCalledTimes(1);
     expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
     expect(state.onDrag).not.toHaveBeenCalled();
+  });
+
+  it('slides a footer in from below when the lowest detent has no room for it', () => {
+    const { footer, state, slide, rerender } = setup();
+    footer.parentElement.top = '364px';
+    rerender({ ...state, index: 2 });
+    expect(slideOf(footer)).toEqual(['0 -636px', '0 0']);
+    slide.running = false;
+    act(() => jest.advanceTimersByTime(16));
+    rerender({ ...state, index: 0 });
+    expect(slideOf(footer)).toEqual(['0 636px', '0 0']);
+  });
+
+  it('gives a detached sheet its full height from the first frame of a slide', () => {
+    const { scroller, state, rerender } = setup({ ...drawerState(), gap: 16 }, 0);
+    expect(scroller.getAttribute('data-truesheet-raised')).toBeUndefined();
+    rerender({ ...state, index: 2 });
+    expect(scroller.getAttribute('data-truesheet-raised')).toBe('');
   });
 
   it('continues an interrupted slide from where it is', () => {

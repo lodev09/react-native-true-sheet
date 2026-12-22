@@ -471,10 +471,9 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
 
   // A relative footer is laid out below the content, so it's pushed off-screen
   // at the peek detent and contributes no height.
+  const footerTop = (header ? headerHeight : 0) + peekContentHeight;
   const peekHeight =
-    (header ? headerHeight : 0) +
-      (footer && absoluteFooter ? footerHeight : 0) +
-      peekContentHeight || DEFAULT_PEEK_HEIGHT;
+    footerTop + (footer && absoluteFooter ? footerHeight : 0) || DEFAULT_PEEK_HEIGHT;
 
   const [measuredContentHeight, setMeasuredContentHeight] = useState(0);
   const naturalHeightRef = useRef(0);
@@ -1285,13 +1284,22 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
                     {isValidElement(header) ? header : createElement(header)}
                   </View>
                 )}
-                <View ref={contentRef} style={[contentStyle, style]} onLayout={handleContentLayout}>
+                <View
+                  ref={contentRef}
+                  style={[
+                    contentStyle,
+                    // Fills the peek detent, where the footer is out of view
+                    footer && !absoluteFooter && { minHeight: peekContentHeight },
+                    style,
+                  ]}
+                  onLayout={handleContentLayout}
+                >
                   {children}
                 </View>
               </div>
             </Drawer.Body>
             {footer && (
-              <Drawer.Footer>
+              <Drawer.Footer minBottom={absoluteFooter ? 0 : footerTop + footerHeight}>
                 <View ref={footerElRef} style={resolvedFooterStyle} onLayout={handleFooterLayout}>
                   {isValidElement(footer) ? footer : createElement(footer)}
                 </View>
