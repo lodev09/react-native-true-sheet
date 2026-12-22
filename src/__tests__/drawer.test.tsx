@@ -559,41 +559,70 @@ describe('web scroll snapping', () => {
     expect(scroller.scrollTop).toBe(460);
   });
 
-  it('leaves a paused trackpad gesture to native snapping and settles it once', () => {
-    const { scroller, state, fire } = setup({ ...drawerState(), index: 1 });
-    const scrolls = scroller.scrollTo.mock.calls.length;
-    for (let i = 0; i < 3; i++) {
-      fire('wheel', i * 40, { deltaY: 30 });
-      scroller.scrollTop += 30;
-      fire('scroll');
-      // Some browsers end a scroll at each tick
-      fire('scrollend');
-    }
-    // Fingers resting on the trackpad send no events, so the fallback timer fires mid-gesture
-    act(() => jest.advanceTimersByTime(500));
-    expect(scroller.style.scrollSnapType).toBe('');
-    expect(scroller.scrollTo).toHaveBeenCalledTimes(scrolls);
-    expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
+  it.each([
+    { direction: 'down', tick: -30, snapPoint: 0.3 },
+    { direction: 'up', tick: 30, snapPoint: 1 },
+  ])(
+    'moves a slow trackpad pull $direction one detent once the fingers lift',
+    ({ tick, snapPoint }) => {
+      const { scroller, state, fire } = setup({ ...drawerState(), index: 1 });
+      Object.assign(scroller, { onscrollend: null });
+      const scrolls = scroller.scrollTo.mock.calls.length;
+      for (let i = 0; i < 3; i++) {
+        fire('wheel', i * 40, { deltaY: tick });
+        expect(scroller.style.scrollSnapType).toBe('none');
+        scroller.scrollTop += tick;
+        fire('scroll');
+      }
+      // Fingers resting on the trackpad send no events
+      act(() => jest.advanceTimersByTime(500));
+      expect(scroller.scrollTo).toHaveBeenCalledTimes(scrolls);
+      expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
 
-    // The fingers lift and the browser snaps to the next detent
-    scroller.scrollTop = 1000;
+      fire('scrollend');
+      expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
+      expect(state.setActiveSnapPoint).toHaveBeenCalledWith(snapPoint);
+    }
+  );
+
+  it('finishes a wheel flick past the next detent without scrollend', () => {
+    const { scroller, state, fire } = setup({ ...drawerState(), index: 2 });
+    Object.assign(scroller, { onscrollend: null });
+    fire('wheel', 0, { deltaY: -700 });
+    scroller.scrollTop = 300;
     fire('scroll');
-    fire('scrollend');
-    act(() => jest.advanceTimersByTime(500));
-    expect(scroller.scrollTo).toHaveBeenCalledTimes(scrolls);
+    expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
+    act(() => jest.advanceTimersByTime(120));
+    expect(scroller.scrollTop).toBe(600);
     expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
-    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(1);
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
   });
 
-  it('restores native snapping when a wheel interrupts a mouse release', () => {
-    const { scroller, fire } = setup({ ...drawerState(), index: 1 });
+  it('rebounds natively only above the largest detent', () => {
+    const { scroller, fire } = setup({ ...drawerState(), index: 2 });
+    fire('wheel', 0, { deltaY: 30 });
+    expect(scroller.style.scrollSnapType).toBe('y mandatory');
+    fire('wheel', 20, { deltaY: -90 });
+    expect(scroller.style.scrollSnapType).toBe('none');
+    scroller.scrollTop = 940;
+    fire('scroll');
+    fire('wheel', 40, { deltaY: 10 });
+    expect(scroller.style.scrollSnapType).toBe('none');
+  });
+
+  it('settles a wheel that interrupts a mouse release', () => {
+    const { scroller, state, fire } = setup({ ...drawerState(), index: 1 });
     fire('pointerdown', 0, { ...mouseDown, clientY: 700 });
     fire('pointermove', 500, { ...mouseMove, clientY: 650 });
     fire('scroll');
     fire('pointerup', 600, { clientY: 650 });
-    expect(scroller.style.scrollSnapType).toBe('none');
     fire('wheel', 650, { deltaY: 30 });
-    expect(scroller.style.scrollSnapType).toBe('');
+    scroller.scrollTop = 680;
+    fire('scroll');
+    fire('scrollend');
+    act(() => jest.advanceTimersByTime(120));
+    expect(state.setActiveSnapPoint).toHaveBeenCalledTimes(1);
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(1);
   });
 
   it.each([
@@ -701,6 +730,18 @@ describe('web scroll snapping', () => {
   it('uses a timer for wheel dismissal without scrollend support', () => {
     const { scroller, state, fire } = setup({ ...drawerState(), dismissThreshold: 'short' });
     fire('wheel', 0, { deltaY: -80 });
+    scroller.scrollTop = 220;
+    fire('scroll');
+    act(() => jest.advanceTimersByTime(120));
+    expect(state.onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a timer for wheel dismissal when the previous scroll never reported its end', () => {
+    const { scroller, state, fire } = setup({ ...drawerState(), dismissThreshold: 'short' });
+    Object.assign(scroller, { onscrollend: null });
+    fire('scroll');
+    act(() => jest.advanceTimersByTime(120));
+    fire('wheel', 500, { deltaY: -80 });
     scroller.scrollTop = 220;
     fire('scroll');
     act(() => jest.advanceTimersByTime(120));

@@ -83,6 +83,8 @@ export function useSheetScroll(
     let wheel: ReturnType<typeof adjacentStops> | undefined;
     let lastWheelTime = 0;
     let wheelInput = false;
+    let scrollEnded = true;
+    let awaitScrollEnd = false;
     let samples: { offset: number; time: number }[] = [];
     let suppressClick = false;
 
@@ -204,6 +206,7 @@ export function useSheetScroll(
     };
 
     const finish = (event?: Event) => {
+      if (event) scrollEnded = true;
       if (touch || mouse) return;
       scroller.removeAttribute('data-truesheet-hold');
       window.clearTimeout(timer);
@@ -221,7 +224,12 @@ export function useSheetScroll(
             return;
           }
         }
-        if (wheel.lower && !points.some((point) => Math.abs(offset - point) <= 1)) return;
+        if (
+          wheel.lower &&
+          scroller.style.scrollSnapType !== 'none' &&
+          !points.some((point) => Math.abs(offset - point) <= 1)
+        )
+          return;
         if (offset !== scroller.scrollTop) scroller.scrollTop = offset;
       }
       const delta = wheel ? offset - points[state.index]! : 0;
@@ -250,6 +258,7 @@ export function useSheetScroll(
     };
 
     const onScroll = (event: Event) => {
+      scrollEnded = false;
       const { state, points } = current.current;
       if (!state.open || !points.length || !scroller.clientHeight) return;
       // The browser can still scroll a locked sheet to reveal a focused field.
@@ -285,9 +294,11 @@ export function useSheetScroll(
         }
         if (!state.dismissible && below >= PULL_DISTANCE) attempted = true;
       }
-      // Wait for the browser to report release while fingers rest on the trackpad.
-      if (wheel && 'onscrollend' in scroller) window.clearTimeout(timer);
-      else scheduleFinish();
+      // Wait for the browser to report release while fingers rest on the trackpad. Past a
+      // wheel bound the sheet already rests on its detent, so a pause is enough.
+      if (wheel && awaitScrollEnd && scrollOffset() === scroller.scrollTop) {
+        window.clearTimeout(timer);
+      } else scheduleFinish();
     };
 
     const startTouch = (event: TouchEvent) => {
@@ -466,16 +477,20 @@ export function useSheetScroll(
       event.preventDefault();
     };
     const onWheel = (event: WheelEvent) => {
-      if (!event.deltaY || event.ctrlKey || mouse || !current.current.state.draggable) return;
+      const { points, state } = current.current;
+      if (!event.deltaY || event.ctrlKey || mouse || !state.draggable) return;
       if (!wheel) {
-        const { points, state } = current.current;
         wheel = adjacentStops(points, points[state.index]!);
-        scroller.style.scrollSnapType = wheel.lower ? '' : 'none';
+        // WebKit can skip scrollend after a native snap, then skip it for the next gesture too.
+        awaitScrollEnd = 'onscrollend' in scroller && scrollEnded;
       }
-      // A single detent needs native rebound above it and a free pull below it for dismissal.
-      if (!wheel.lower && wheel.upper === Infinity) {
-        scroller.style.scrollSnapType = event.deltaY > 0 ? 'y mandatory' : 'none';
-      }
+      // The release picks the detent. Native snapping needs a longer pull, and WebKit can
+      // snap back mid-gesture, so only use it to rebound above the largest detent.
+      const rebound =
+        event.deltaY > 0 &&
+        wheel.upper === Infinity &&
+        scroller.scrollTop >= points[state.index]! - 1;
+      scroller.style.scrollSnapType = rebound ? 'y mandatory' : 'none';
       wheelInput = true;
       lastWheelTime = performance.now();
       moving.current = false;
