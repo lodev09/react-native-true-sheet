@@ -1008,7 +1008,11 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     if (shouldAnimatePresent) {
       isPresentAnimating = true
       isAwaitingPresentLayout = true
-      sheet.doOnLayout { startPresentAnimation() }
+      // Material posts a settle requested during layout. If the keyboard starts showing in that
+      // same frame, the posted settle would then take the sheet back from the keyboard detent.
+      sheet.doOnLayout {
+        sheet.post { if (sheetView === sheet) startPresentAnimation() }
+      }
     } else {
       setStateForDetentIndex(currentDetentIndex)
       post {
