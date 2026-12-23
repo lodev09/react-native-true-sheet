@@ -71,8 +71,11 @@ export const drawerStyles = /* css */ `
   height: calc(100% + var(--sheet-max) + var(--sheet-gap) - var(--sheet-origin));
 }
 
-/* Always as tall as the largest detent. The part below the bottom edge is out of view. */
+/* Always as tall as the largest detent. The part below the bottom edge is out of view.
+   Containment keeps layout changes inside from reaching the scroller. When one does after a finger
+   stops the sheet on its way to a detent, Safari jumps to that detent. */
 [data-truesheet-drawer] {
+  contain: layout size;
   position: absolute;
   top: calc(100% - var(--sheet-below) - var(--sheet-origin));
   left: var(--sheet-shadow);

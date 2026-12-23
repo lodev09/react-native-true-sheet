@@ -55,6 +55,7 @@ export function useSheetScroll(
     followKeyboard: () => void;
     uncoverField: () => void;
     follow: () => boolean;
+    hasArrived: (next: number) => boolean;
     leave: () => void;
     isShown: () => boolean;
   } | null>(null);
@@ -98,6 +99,8 @@ export function useSheetScroll(
     let touch: { x: number; y: number; offset: number; inner: boolean } | undefined;
     let mouse: { y: number; last: number; offset: number } | undefined;
     let motion = { offset: 0, time: 0, velocity: 0 };
+    // The detent the browser took the sheet to, until it's the active one
+    let arrived: number | undefined;
     // Where the sheet was when it closed
     let left = 0;
     let wheel: { inner: boolean; offset: number; pull?: number } | undefined;
@@ -105,6 +108,7 @@ export function useSheetScroll(
     let wheeled = false;
 
     const isBusy = () => Boolean(touch || mouse || wheel || scrolling);
+    const isResting = () => !slides.length && !lifting && !isBusy();
 
     const canScrollInside = (target: EventTarget | null, direction: number) => {
       let node = target as HTMLElement | null;
@@ -227,7 +231,7 @@ export function useSheetScroll(
         if (footerDistance) slides.push(slideFrom(getFooter()!, footerDistance));
         startTracking();
       }
-      update(!slides.length && !lifting && !isBusy());
+      update(isResting());
     };
 
     // Slides the sheet as a whole from the old bottom edge to the new one
@@ -274,18 +278,24 @@ export function useSheetScroll(
       } = current.current;
       const offset = points[active]!;
       scrolling = false;
-      // When only another detent changes, a slide to this one goes on
-      if (!animate && slides.length && Math.abs(scroller.scrollTop - offset) < 1) update();
+      arrived = undefined;
+      // When only another detent changes, a slide to this one goes on. Setting the same offset again
+      // could also stop a scroll that the page hasn't heard of yet.
+      if (!animate && Math.abs(scroller.scrollTop - offset) <= 1) update(isResting());
       else moveTo(offset, animate);
       scroller.removeAttribute('data-truesheet-snapping');
     };
 
-    const goTo = (next: number) => {
+    const goTo = (next: number, animate = true) => {
       const {
         state: { index: active, snapPoints: detents, setActiveSnapPoint },
       } = current.current;
-      if (next === active) place(true);
-      else setActiveSnapPoint(detents[next]!);
+      if (next === active) {
+        place(animate);
+        return;
+      }
+      arrived = animate ? undefined : next;
+      setActiveSnapPoint(detents[next]!);
     };
 
     const isPastDismiss = (velocity: number) => {
@@ -351,7 +361,7 @@ export function useSheetScroll(
       }
     };
 
-    const settle = () => {
+    const settle = (scrollEnd?: Event) => {
       window.clearTimeout(idleTimer);
       const {
         state: { open: isOpen, draggable, index: active, keyboardViewport: keyboard },
@@ -364,8 +374,9 @@ export function useSheetScroll(
         return;
       }
       const next = draggable ? closestIndex(points, scroller.scrollTop, active) : active;
+      const atRest = Math.abs(scroller.scrollTop - points[next]!) <= 1;
       if (wheeled) {
-        if (Math.abs(scroller.scrollTop - points[next]!) > 1) {
+        if (!atRest) {
           // The fingers can still be down
           aimWheel(false);
           return;
@@ -373,10 +384,15 @@ export function useSheetScroll(
         // Momentum goes on after the sheet rests
         if (wheel && next === active) return;
       }
+      const snaps = scroller.getAttribute('data-truesheet-snapping') !== 'off';
+      if (!atRest && !scrollEnd && snaps) {
+        // The browser is still moving the sheet. A busy page hears of it late.
+        scheduleSettle();
+        return;
+      }
       scrolling = false;
-      const atRest = Math.abs(scroller.scrollTop - points[active]!) <= 1;
-      if (atRest && slides.length) return;
-      goTo(next);
+      if (atRest && next === active && slides.length) return;
+      goTo(next, !atRest);
       if (keyboard) revealFocusedElement(drawer);
     };
     // Older browsers lack scrollend
@@ -613,6 +629,7 @@ export function useSheetScroll(
       leave: () => {
         left = scroller.scrollTop;
       },
+      hasArrived: (next) => arrived === next,
       isShown: () => shown,
     };
     startTracking();
@@ -643,7 +660,8 @@ export function useSheetScroll(
       setTravel();
       return;
     }
-    const moved = previous != null && previous.index !== index;
+    const arrived = controls.current!.hasArrived(index);
+    const moved = previous != null && previous.index !== index && !arrived;
     const keyboardChanged = previous?.keyboardViewport !== keyboardViewport;
     // Not when the browser only pans the page
     const lifted =
@@ -657,6 +675,7 @@ export function useSheetScroll(
     // Until its first frame, the sheet is still being measured
     const resized =
       previous != null &&
+      !arrived &&
       controls.current!.isShown() &&
       !keyboardChanged &&
       (previous.snapPoints[previous.index] !== detent ||

@@ -721,6 +721,55 @@ describe('web scroll snapping', () => {
     expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
   });
 
+  it('waits for the browser to reach a detent, even when a busy page misses its scroll', () => {
+    const { scroller, drawer, state, fire, lift, scrollTo, idle } = setup();
+    fire('touchstart');
+    scrollTo(500);
+    lift(1000);
+    idle();
+    idle();
+    expect(state.setActiveSnapPoint).not.toHaveBeenCalled();
+    expect(scroller.scrollTop).toBe(500);
+    expect(drawer.animate).not.toHaveBeenCalled();
+    scrollTo(600);
+    idle();
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
+  });
+
+  it.each([
+    { detent: 'active', offset: 300, index: 0 },
+    { detent: 'next', offset: 600, index: 1 },
+  ])('does not slide to the $detent detent when the browser took it there', ({ offset, index }) => {
+    const { scroller, drawer, state, rerender, fire, lift, scrollTo, idle } = setup();
+    act(() => jest.advanceTimersByTime(32));
+    fire('touchstart');
+    scrollTo(500);
+    lift(1000);
+    // Its scroll event is still to come
+    scroller.scrollTop = offset;
+    idle();
+    if (index) rerender({ ...state, index, activeSnapPoint: state.snapPoints[index]! });
+    expect(scroller.scrollTop).toBe(offset);
+    expect(drawer.animate).not.toHaveBeenCalled();
+  });
+
+  it('leaves the sheet with a finger that grabs it before its new detent renders', () => {
+    const { scroller, drawer, state, rerender, fire, lift, scrollTo, idle } = setup();
+    fire('touchstart');
+    scrollTo(600);
+    lift(1000);
+    idle();
+    expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
+    fire('touchstart', 1200);
+    scrollTo(640, 1220);
+    rerender({ ...state, index: 1, activeSnapPoint: 0.6 });
+    expect(scroller.scrollTop).toBe(640);
+    expect(drawer.animate).not.toHaveBeenCalled();
+    // `resize()` still wins over the finger
+    rerender({ ...state, index: 2, activeSnapPoint: 1 });
+    expect(scroller.scrollTop).toBe(1000);
+  });
+
   it('keeps the body within the detents, above the gap', () => {
     const { body, fire, scrollTo } = setup({ ...drawerState(), gap: 20 });
     fire('touchstart');
@@ -1068,6 +1117,7 @@ describe('web scroll snapping', () => {
     fire('touchstart');
     scrollTo(480);
     lift(1000);
+    scrollTo(600);
     idle();
     expect(state.setActiveSnapPoint).toHaveBeenCalledWith(0.6);
   });
