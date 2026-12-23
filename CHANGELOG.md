@@ -5,6 +5,7 @@
 ### 🐛 Bug fixes
 
 - **Android**: After a task relaunch, such as an in-app update, `TrueSheet.present(name)` and the other named methods now find the new root's sheet even when the old root's sheet mounted last. ([#1123](https://github.com/lodev09/react-native-true-sheet/pull/1123) by [@krisgerhard](https://github.com/krisgerhard) and [@lodev09](https://github.com/lodev09))
+- **Android**: A sheet that focuses an input as it presents no longer disappears behind the keyboard when it's presented again right after being dismissed with the keyboard open. ([#1127](https://github.com/lodev09/react-native-true-sheet/pull/1127) by [@aledebla03](https://github.com/aledebla03))
 - **Web**: A sheet that opens in the same handler that dismisses the sheet below it, such as `goBack()` followed by `navigate()`, now shows instead of being dismissed with it. ([#1124](https://github.com/lodev09/react-native-true-sheet/pull/1124) by [@lodev09](https://github.com/lodev09))
 - A `navigate` handled by a navigator nested in the base screen, such as a tab press under a non-dimmed sheet, now dismisses the sheets instead of removing them from the navigator at once. ([#1115](https://github.com/lodev09/react-native-true-sheet/pull/1115) by [@sikhunit10](https://github.com/sikhunit10))
 - The sheet navigator now keeps sheets pushed while you swipe another sheet away, including from a `sheetDidDismiss` listener. ([#1125](https://github.com/lodev09/react-native-true-sheet/pull/1125) by [@lodev09](https://github.com/lodev09))
