@@ -1758,9 +1758,10 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 - (void)emitChangePositionDelegateWithPosition:(CGFloat)position realtime:(BOOL)realtime debug:(NSString *)debug {
   UIViewController *presented = self.presentedViewController;
   if (presented) {
+    // These take the sheet out of the window. The "over" styles leave it in place, so
+    // a resize behind them settles now and nothing re-emits it once they dismiss.
     UIModalPresentationStyle style = presented.modalPresentationStyle;
-    if (style == UIModalPresentationFullScreen || style == UIModalPresentationOverFullScreen ||
-        style == UIModalPresentationCurrentContext || style == UIModalPresentationOverCurrentContext) {
+    if (style == UIModalPresentationFullScreen || style == UIModalPresentationCurrentContext) {
       return;
     }
   }
