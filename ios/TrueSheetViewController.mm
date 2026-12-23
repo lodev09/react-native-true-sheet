@@ -2292,6 +2292,9 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
   _pendingDetentIndex = index;
   _activeDetentIndex = index;
+  // A resize to the height the sheet already has, as when the keyboard has
+  // grown it there, makes UIKit lay nothing out to settle the change in.
+  [self.viewIfLoaded setNeedsLayout];
   [self applyActiveDetent];
 }
 
