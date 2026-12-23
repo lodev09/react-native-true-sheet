@@ -296,6 +296,8 @@ function AnimatedBackdrop() {
 
 ## Web
 
+Touch, wheel, and trackpad gestures use CSS scroll snap, so the browser moves the sheet even while JS is busy. A mouse drags the sheet only by its `grabber`, so text in the content stays selectable. On a trackpad, the sheet follows the fingers and snaps when they lift. A mouse wheel moves it between detents: Safari on each step, Chrome once it's more than halfway to the next one. At the lowest detent, `dismissThreshold` controls how far to pull down to dismiss. The sheet stops at the largest detent and at a locked sheet's lowest detent. Safari bounces touch drags past them. Pass `scrollableRef` so a swipe expands the sheet before scrolling the list.
+
 ### Installation
 
 Web needs the underlying dialog primitives, declared as optional peer dependencies:
@@ -336,6 +338,23 @@ await dismiss('my-sheet')
   <CardContent />
 </TrueSheet>
 ```
+
+### Views that follow the sheet
+
+Known limitation: during a touch drag or a trackpad gesture, a view moved from `onPositionChange` or `animatedPosition` trails the sheet by about a frame, because the browser scrolls the sheet before JS hears about it. No prop changes this. For most views, leave it.
+
+If it matters, copy the `followSheet` helper from the [web guide](https://sheet.lodev09.com/guides/web#views-that-follow-the-sheet) into the app. It moves the view with a `ScrollTimeline` during the drag. Keep the animated style as the base:
+
+```tsx
+<Animated.View ref={buttonRef} style={[styles.button, buttonStyle]} />
+<ReanimatedTrueSheet
+  onDragBegin={() => followSheet(buttonRef.current, contentRef.current, getTranslateY)}
+>
+  <View ref={contentRef}>…</View>
+</ReanimatedTrueSheet>
+```
+
+`getTranslateY(position)` is a worklet shared with `buttonStyle`, and can depend only on the position. The helper reads internal `data-truesheet-*` attributes, so recheck it when upgrading.
 
 ---
 

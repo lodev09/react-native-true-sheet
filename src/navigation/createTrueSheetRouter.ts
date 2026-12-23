@@ -90,6 +90,18 @@ export const getTrueSheetStateForAction = <State extends SheetState>(
       return getTrueSheetStateForAction(state, TrueSheetActions.pop(1));
     }
 
+    case 'WILL_DISMISS': {
+      const index = state.routes.findIndex(
+        (route) => route.key === action.source && isActiveRoute(route)
+      );
+      if (index <= 0) return state;
+
+      // A sheet above this one may have just been pushed by a sheetWillBlur listener.
+      const routes = state.routes.slice();
+      routes[index] = { ...routes[index]!, closing: true };
+      return { ...state, routes };
+    }
+
     case 'POP': {
       // Only base screen remains - let parent navigator handle it
       if (state.routes.length <= 1) {
@@ -108,10 +120,14 @@ export const getTrueSheetStateForAction = <State extends SheetState>(
         return null;
       }
 
-      // Target index is the route we want to stay on (land on after pop)
-      // closingIndex is the first route to be dismissed (the one after target)
-      const targetIndex = state.routes.length - 1 - actualCount;
-      const closingIndex = targetIndex + 1;
+      // A dismiss already in progress won't take sheets pushed after it started.
+      const firstPoppedIndex = state.routes.length - actualCount;
+      const closingIndex = state.routes.findIndex(
+        (route, i) => i >= firstPoppedIndex && isActiveRoute(route)
+      );
+      if (closingIndex === -1) {
+        return state;
+      }
 
       // Mark only the bottom-most route to pop as closing
       // The sheet's dismiss() will handle dismissing sheets above it first.
@@ -164,13 +180,14 @@ export const getTrueSheetStateForAction = <State extends SheetState>(
         return state;
       }
 
-      // Remove the route and the routes dismissed with it. A popped route keeps the
-      // routes pushed after the pop started: they aren't stacked on it natively.
+      // Only consecutive dismissing routes belong to this pop. A later pop can
+      // have its own closing sheet and sheets stacked above it.
       const removed = state.routes[routeIndex]!;
-      const isPopped = !isActiveRoute(removed);
-      const routes = state.routes.filter(
-        (route, i) => i < routeIndex || (i > routeIndex && isPopped && !route.dismissing)
-      );
+      let end = isActiveRoute(removed) ? state.routes.length : routeIndex + 1;
+      while (state.routes[end]?.dismissing) {
+        end++;
+      }
+      const routes = [...state.routes.slice(0, routeIndex), ...state.routes.slice(end)];
 
       return {
         ...state,
@@ -281,6 +298,27 @@ export const getStateForPopTo = <State extends SheetState>(
   };
 };
 
+/**
+ * Reduces a route focus, which a navigator nested in a route asks for when it handles a
+ * `NAVIGATE`, e.g. a tab press in the base screen while a sheet is open. `StackRouter` removes the
+ * routes above the focused route from the state, so their sheets would unmount while presented.
+ * They're dismissed instead. Returns the state as is when the route is focused, already leaving,
+ * or not found.
+ */
+export const getTrueSheetStateForRouteFocus = <State extends SheetState>(
+  state: State,
+  key: string
+): State => {
+  const index = state.routes.findIndex((route) => route.key === key);
+  const route = state.routes[index];
+
+  if (!route || index >= state.index || !isActiveRoute(route)) {
+    return state;
+  }
+
+  return getTrueSheetStateForAction(state, TrueSheetActions.pop(state.routes.length - 1 - index))!;
+};
+
 export const createTrueSheetRouter =
   (stackRouter: TrueSheetRouterFactory) =>
   (routerOptions: TrueSheetRouterOptions): TrueSheetRouter => {
@@ -313,6 +351,10 @@ export const createTrueSheetRouter =
           getTrueSheetStateForAction(state, action);
 
         return result === undefined ? baseRouter.getStateForAction(state, action, options) : result;
+      },
+
+      getStateForRouteFocus(state, key) {
+        return getTrueSheetStateForRouteFocus(state, key);
       },
 
       getRehydratedState(partialState, { routeNames, routeParamList, routeGetIdList }) {

@@ -12,7 +12,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import type { DimensionValue, LayoutChangeEvent } from 'react-native';
+import type { DimensionValue } from 'react-native';
 import { StyleSheet, useColorScheme, useWindowDimensions, View } from 'react-native';
 
 import type {
@@ -47,6 +47,7 @@ import {
   useRegisterSheet,
   useSheetStack,
   type SheetHandle,
+  type StackEntry,
 } from './TrueSheetProvider.web';
 import {
   COLOR_SURFACE_CONTAINER_LOW_DARK,
@@ -62,18 +63,19 @@ import {
   DEFAULT_GRABBER_TOP_MARGIN,
   DEFAULT_GRABBER_WIDTH,
   DEFAULT_MAX_WIDTH,
+  DEFAULT_PEEK_HEIGHT,
+  SHEET_TRANSITION,
 } from './web/constants';
 import { getDimBlurStyle } from './web/blur';
 import { getDOMElement } from './web/dom';
 import { useIsHydrated } from './web/hydration';
 import { TrueSheetBackground } from './TrueSheetBackground';
 import { getDetentBackgroundIndex, normalizeDetentBackground } from './detentBackgrounds';
-import { revealFocusedElement, useKeyboardViewport } from './web/keyboard';
+import { blurFieldBehind, useKeyboardViewport } from './web/keyboard';
 import { observeSheetLayout } from './web/layout';
 import { resolveScrollable } from './scrollable';
-import { Drawer } from './web/vaul';
-import { DEFAULT_PEEK_HEIGHT, DRAG_CLASS, TRANSITIONS } from './web/vaul/constants';
-import { roundSnapPointOffset } from './web/vaul/helpers';
+import { Drawer } from './web/drawer';
+import { coincides, getDetentGeometry, interpolateDetent } from './web/detents';
 
 // Resolves the user's `scrollableRef` to its scrollable DOM element. The
 // node's first child is the content container.
@@ -148,25 +150,15 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     [detents]
   );
 
-  const snapPointsProps = useMemo<
-    { snapPoints: SheetDetent[]; fadeFromIndex: number } | { snapPoints?: undefined }
-  >(() => {
-    if (validDetents.length === 0) return {};
-    return {
-      snapPoints: validDetents,
-      fadeFromIndex: Math.min(dimmedDetentIndex, validDetents.length - 1),
-    };
-  }, [validDetents, dimmedDetentIndex]);
-
   // Until hydrated, the window as the server rendered it (0×0, light): the real one would make the
   // first render differ from the server's HTML. The wrapper's sizing and the default colors follow
   // the real window through CSS meanwhile (see `serverRenderingCss`).
   const isHydrated = useIsHydrated();
   const windowDimensions = useWindowDimensions();
-  const { width: windowWidth, height: windowHeight } = isHydrated
-    ? windowDimensions
-    : SERVER_WINDOW;
-  const isLandscapeOrTablet = windowWidth >= 600 || windowWidth > windowHeight;
+  const { width: windowWidth } = isHydrated ? windowDimensions : SERVER_WINDOW;
+  // The dimensions exclude the keyboard, which would turn a phone to landscape
+  const fullHeight = isHydrated ? window.innerHeight : SERVER_WINDOW.height;
+  const isLandscapeOrTablet = windowWidth >= 600 || windowWidth > fullHeight;
   const isFormSheet = isLandscapeOrTablet && presentation === 'form';
 
   // A form sheet floats (detached) only on tablet/landscape — mirrors iOS where
@@ -197,7 +189,9 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const [isOpen, setIsOpen] = useState(shouldAutoPresent);
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
-  const keyboardViewport = useKeyboardViewport(isOpen);
+  const drawerContentRef = useRef<HTMLDivElement | null>(null);
+  const keyboardViewport = useKeyboardViewport(isOpen, drawerContentRef);
+  const windowHeight = keyboardViewport?.height ?? fullHeight;
   const isPresentingRef = useRef(shouldAutoPresent);
   // Native's lifecycle state — updated synchronously so calls in the same tick see each other
   const phaseRef = useRef<SheetPhase>(shouldAutoPresent ? 'presenting' : 'dismissed');
@@ -255,21 +249,37 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
 
   const validDetentsRef = useRef(validDetents);
   validDetentsRef.current = validDetents;
-
-  const handleSetActiveSnapPoint = useCallback((snapPoint: number | string | null) => {
-    setActiveSnapPoint(
-      snapPoint == null
-        ? null
-        : typeof snapPoint === 'number' || snapPoint === 'auto' || snapPoint === 'peek'
-          ? (snapPoint as SheetDetent)
-          : null
-    );
-  }, []);
+  const dimmedFromRef = useRef(0);
+  dimmedFromRef.current = dimmed ? Math.min(dimmedDetentIndex, validDetents.length - 1) : Infinity;
+  const undoExitStartRef = useRef<(() => void) | null>(null);
+  const getAboveRef = useRef<() => readonly StackEntry[]>(() => []);
+  const dismissingAboveRef = useRef<readonly StackEntry[]>([]);
 
   // Returns null when there's nothing to dismiss. Resolves on didDismiss.
   const dismissSheet = useCallback((): Promise<void> | null => {
     if (phaseRef.current === 'dismissed' || phaseRef.current === 'dismissing') return null;
+    if (phaseRef.current === 'presenting') {
+      const wrapper = drawerContentRef.current?.closest<HTMLElement>('[data-truesheet-wrapper]');
+      if (wrapper) {
+        // Radix switches keyframes on close. Preserve the interrupted entry's current frame.
+        const sibling = wrapper.previousElementSibling;
+        const overlay =
+          sibling instanceof HTMLElement && sibling.hasAttribute('data-truesheet-overlay')
+            ? sibling
+            : null;
+        const opacity = overlay?.style.opacity ?? '';
+        const transform = getComputedStyle(wrapper).transform;
+        if (overlay) overlay.style.opacity = getComputedStyle(overlay).opacity;
+        wrapper.style.setProperty('--sheet-exit-from', transform);
+        undoExitStartRef.current = () => {
+          if (overlay) overlay.style.opacity = opacity;
+          wrapper.style.removeProperty('--sheet-exit-from');
+        };
+      }
+    }
     settle(resolvePresentRef);
+    // Read now: a sheet that presents before the close commits isn't stacked on this one
+    dismissingAboveRef.current = getAboveRef.current();
     setIsOpen(false);
     // Mirror native: a dismiss before willPresent cancels the present, initialDetentIndex
     // included — nothing shown yet, nothing to animate out
@@ -283,52 +293,16 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     });
   }, []);
 
-  const handleOpenChange = useCallback(
-    (open: boolean) => {
-      if (!open) dismissSheet();
-    },
-    [dismissSheet]
-  );
-
   const portalContainer = usePortalContainer();
 
-  const handlePointerDownOutside = (e: Event) => {
-    const target = e.target;
-    if (!(target instanceof Node)) return;
-    // Pointer down that landed outside this sheet's portal container (e.g.,
-    // in another screen's tree when navigating) should not close the drawer.
-    if (portalContainer && !portalContainer.contains(target)) {
-      e.preventDefault();
-      return;
-    }
-    if (!(target instanceof Element)) return;
-    const wrapper = drawerContentRef.current?.closest('[data-vaul-detached-wrapper]');
-    if (!wrapper) return;
-    // The footer is rendered via vaul's `detachedSiblings` as a sibling of
-    // Drawer.Content inside [data-vaul-detached-wrapper], so Radix treats
-    // clicks on it as "outside" the content. Don't dismiss for clicks that
-    // landed inside the wrapper.
-    if (wrapper.contains(target)) {
-      e.preventDefault();
-      return;
-    }
-    // Every sheet runs Radix non-modal and portals its overlay + wrapper as
-    // siblings into the shared container, so a press on a sheet stacked above
-    // this one (its content or its dim overlay) is also delivered here as
-    // "outside". Sheets present in document order, so anything after our
-    // wrapper belongs to a descendant. Radix may dispatch on the deferred
-    // click (touch), after a dismissing descendant has left the DOM — treat
-    // disconnected as above too.
-    /* eslint-disable no-bitwise */
-    const above = Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_DISCONNECTED;
-    if (wrapper.compareDocumentPosition(target) & above) {
-      e.preventDefault();
-    }
-    /* eslint-enable no-bitwise */
-  };
-
   const dismissAboveRef = useRef<(animated?: boolean) => Promise<void>>(async () => {});
-  const dismissDescendantsRef = useRef<() => void>(() => {});
+
+  const hideKeyboardBehind = useCallback((index: number) => {
+    if (index >= dimmedFromRef.current) blurFieldBehind(drawerContentRef.current);
+  }, []);
+  // A sheet presented by its first render skips `presentSheet`
+  const [firstIndex] = useState(shouldAutoPresent ? initialDetentIndex : -1);
+  useEffect(() => hideKeyboardBehind(firstIndex), [firstIndex, hideKeyboardBehind]);
 
   const presentSheet = useCallback(async (index: number) => {
     const detent = validDetentsRef.current[index];
@@ -341,6 +315,10 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       console.warn(ALREADY_PRESENTED_WARNING);
       return;
     }
+    hideKeyboardBehind(index);
+    // Batched with a canceled present's close, it keeps the same elements mounted
+    undoExitStartRef.current?.();
+    undoExitStartRef.current = null;
     phaseRef.current = 'presenting';
     isPresentingRef.current = true;
     presentRequestRef.current += 1;
@@ -411,7 +389,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   });
   useRegisterSheet(name, handleRef);
 
-  const drawerContentRef = useRef<HTMLDivElement | null>(null);
   const [drawerContent, setDrawerContent] = useState<HTMLDivElement | null>(null);
   const handleDrawerRef = useCallback((node: HTMLDivElement | null) => {
     drawerContentRef.current = node;
@@ -423,16 +400,8 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const [headerHeight, setHeaderHeight] = useState(0);
   const [footerHeight, setFooterHeight] = useState(0);
 
-  const handleHeaderLayout = useCallback((e: LayoutChangeEvent) => {
-    setHeaderHeight(e.nativeEvent.layout.height);
-  }, []);
-
-  const handleFooterLayout = useCallback((e: LayoutChangeEvent) => {
-    setFooterHeight(e.nativeEvent.layout.height);
-  }, []);
-
   // DOM refs for live 'peek' measurement in computeDetentGeometry — the
-  // state above (which drives vaul's `peekHeight` prop) comes from RN-web
+  // state above comes from RN-web
   // `onLayout`, which dispatches a frame after mount: too late for the first
   // willPresent.
   const headerElRef = useRef<View>(null);
@@ -444,12 +413,14 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const contentRef = useRef<View>(null);
   const peekElRef = useRef<View | null>(null);
 
-  const measurePeek = useCallback(() => {
-    const peekEl = getDOMElement(peekElRef.current);
+  const measureHeights = useCallback(() => {
     const contentEl = getDOMElement(contentRef.current);
-    if (peekEl && contentEl) {
-      setPeekContentHeight(measurePeekContentHeight(peekEl, contentEl));
-    }
+    // Everything measures 0 on a hidden screen
+    if (!contentEl?.offsetWidth) return;
+    setHeaderHeight(getDOMElement(headerElRef.current)?.offsetHeight ?? 0);
+    setFooterHeight(getDOMElement(footerElRef.current)?.offsetHeight ?? 0);
+    const peekEl = getDOMElement(peekElRef.current);
+    if (peekEl) setPeekContentHeight(measurePeekContentHeight(peekEl, contentEl));
   }, []);
 
   // Last-attached wins — during a screen swap the incoming peek mounts before
@@ -459,7 +430,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       contentRef,
       attachPeek: (view) => {
         peekElRef.current = view;
-        measurePeek();
+        measureHeights();
       },
       detachPeek: (view) => {
         if (peekElRef.current !== view) return;
@@ -467,24 +438,17 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         setPeekContentHeight(0);
       },
       measurePeek: (view) => {
-        if (peekElRef.current === view) measurePeek();
+        if (peekElRef.current === view) measureHeights();
       },
     }),
-    [measurePeek]
+    [measureHeights]
   );
-
-  // The peek's own onLayout only fires when *it* resizes. Content added above
-  // it moves it without resizing it, so re-measure its offset whenever the
-  // content view's layout changes.
-  const handleContentLayout = measurePeek;
 
   // An absolute (floating) header overlaps the content, so it contributes no
   // height to the 'auto' detent measurement.
   const absoluteHeader = headerOptions?.position === 'absolute';
   const resolvedHeaderStyle = absoluteHeader ? [absoluteHeaderStyle, headerStyle] : headerStyle;
 
-  // Same for an absolute (floating) footer — rendered via vaul's
-  // `detachedSiblings` instead of in the content flow.
   const absoluteFooter = footerOptions?.position === 'absolute';
   const absoluteFooterRef = useRef(absoluteFooter);
   absoluteFooterRef.current = absoluteFooter;
@@ -511,10 +475,9 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
 
   // A relative footer is laid out below the content, so it's pushed off-screen
   // at the peek detent and contributes no height.
+  const footerTop = (header ? headerHeight : 0) + peekContentHeight;
   const peekHeight =
-    (header ? headerHeight : 0) +
-      (footer && absoluteFooter ? footerHeight : 0) +
-      peekContentHeight || DEFAULT_PEEK_HEIGHT;
+    footerTop + (footer && absoluteFooter ? footerHeight : 0) || DEFAULT_PEEK_HEIGHT;
 
   const [measuredContentHeight, setMeasuredContentHeight] = useState(0);
   const naturalHeightRef = useRef(0);
@@ -528,10 +491,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   useLayoutEffect(() => {
     const layoutEl = sizedLayoutRef.current;
     if (!isOpen || !drawerContent || !layoutEl?.isConnected) return undefined;
-
-    setHeaderHeight(getDOMElement(headerElRef.current)?.offsetHeight ?? 0);
-    setFooterHeight(getDOMElement(footerElRef.current)?.offsetHeight ?? 0);
-    measurePeek();
 
     const observer = observeSheetLayout({
       drawer: drawerContent,
@@ -548,41 +507,20 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         naturalHeightRef.current = height;
         setMeasuredContentHeight(height);
       },
+      measureHeights,
     });
 
     return () => observer.disconnect();
   }, [
     isOpen,
     drawerContent,
-    measurePeek,
+    measureHeights,
     absoluteHeader,
     absoluteFooter,
     footerInsetAdjustment,
     measureContent,
     scrollableRef,
   ]);
-
-  // Re-reveal the focused field once the sheet settles above the keyboard
-  useEffect(() => {
-    const drawer = drawerContentRef.current;
-    if (!keyboardViewport || !drawer) return undefined;
-    let canceled = false;
-    // Flush styles so this commit's snap transition shows up in getAnimations()
-    // eslint-disable-next-line no-void
-    void drawer.offsetHeight;
-    Promise.allSettled(drawer.getAnimations().map((a) => a.finished)).then(() => {
-      if (!canceled) revealFocusedElement(drawer);
-    });
-    return () => {
-      canceled = true;
-    };
-  }, [keyboardViewport]);
-
-  // Below the last detent a vertical touch pan moves the sheet, not the
-  // content — `[data-vaul-scroll-locked]` disables vertical touch panning on
-  // the scroll container and everything inside it (see vaul/style.css).
-  const isScrollLocked =
-    validDetents.length > 0 && activeSnapPoint !== validDetents[validDetents.length - 1];
 
   const effectiveMaxContentHeight = useMemo<number | undefined>(() => {
     if (maxContentHeight !== undefined) return maxContentHeight;
@@ -593,7 +531,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     return Math.max(min, Math.min(measuredContentHeight, max));
   }, [maxContentHeight, isFormSheet, windowHeight, detachedOffset, measuredContentHeight]);
 
-  // Center the form sheet using the actual visible drawer height. Vaul
+  // Center the form sheet using the actual visible drawer height. It
   // auto-sizes to content (capped by `maxContentHeight`), so when content is
   // shorter than `effectiveMaxContentHeight`'s min-clamped floor, using that
   // for the offset would push a small sheet below the viewport center.
@@ -607,13 +545,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     return Math.max(0, (windowHeight - visibleHeight) / 2);
   }, [isFormSheet, windowHeight, detachedOffset, measuredContentHeight, effectiveMaxContentHeight]);
 
-  // Present/dismiss events. The sheet settles via a CSS `transform` transition
-  // on either the drawer (snap-points on autopresent) or the wrapper (whole-
-  // card slide on reopen/dismiss). `Animation.finished` from the Web Animations
-  // API tracks whichever is actually running — reflects what the browser is
-  // doing, doesn't miss when no transition runs (same-value change), and
-  // handles interruptions correctly (a drag/resnap mid-present resolves only
-  // once all transform animations drain).
   const onWillPresentRef = useRef(onWillPresent);
   const onDidPresentRef = useRef(onDidPresent);
   const onWillDismissRef = useRef(onWillDismiss);
@@ -638,25 +569,17 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     committedPresentRequestRef.current = presentRequest;
   });
 
-  // Detent geometry — target top-Y (`positions`) and height ratio (`values`)
-  // per detent. Mirrors vaul's snap-offset math exactly (same effective
-  // height, ceiling, and 'auto'/'peek' resolution) so computed targets match
-  // where the drawer actually settles. Numeric detent d → top-Y =
-  // (1 - d) * effectiveH. 'auto' and 'peek' are measured live from the DOM
-  // (see below). Inputs live in a render-synced ref so the compute callbacks
-  // stay referentially stable for the event effects.
+  const gap = effectiveDetached ? effectiveDetachedOffset : 0;
   const geometryInputsRef = useRef({
-    effectiveDetached,
-    effectiveDetachedOffset,
-    effectiveMaxContentHeight,
+    gap,
+    maxContentHeight: effectiveMaxContentHeight,
     peekHeight,
     peekContentHeight,
     keyboardViewport,
   });
   geometryInputsRef.current = {
-    effectiveDetached,
-    effectiveDetachedOffset,
-    effectiveMaxContentHeight,
+    gap,
+    maxContentHeight: effectiveMaxContentHeight,
     peekHeight,
     peekContentHeight,
     keyboardViewport,
@@ -664,23 +587,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
 
   const computeDetentGeometry = useCallback(() => {
     const inputs = geometryInputsRef.current;
-    const windowH = inputs.keyboardViewport?.height ?? window.innerHeight;
-    const bottomGap = inputs.effectiveDetached ? inputs.effectiveDetachedOffset : 0;
-    const effectiveH = windowH - bottomGap;
-    // Above a keyboard, fractions keep their full-height size (see vaul).
-    const fractionH = inputs.keyboardViewport
-      ? inputs.keyboardViewport.layoutHeight - bottomGap
-      : effectiveH;
-    // Matches vaul's height ceiling: min(effectiveH, maxContentHeight).
-    const ceiling =
-      inputs.effectiveMaxContentHeight !== undefined
-        ? Math.min(effectiveH, inputs.effectiveMaxContentHeight)
-        : effectiveH;
-    // Reuse the intrinsic measurement during position events so animation
-    // frames don't clone the content tree again.
-    const measuredHeight = naturalHeightRef.current;
-    const autoHeight = Math.min(measuredHeight > 0 ? measuredHeight : effectiveH / 2, ceiling);
-
     // 'peek' is measured live from the DOM (offsetHeight is layout-based, so
     // in-flight transforms don't skew it): the state-driven `peekHeight` prop
     // comes from RN-web onLayout, which dispatches a frame after mount — too
@@ -701,19 +607,15 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
           DEFAULT_PEEK_HEIGHT
         : inputs.peekHeight;
 
-    const positions: number[] = [];
-    const values: number[] = [];
-    for (const d of validDetentsRef.current) {
-      const h =
-        typeof d === 'number'
-          ? Math.min(d * fractionH, ceiling)
-          : d === 'peek'
-            ? Math.min(livePeekHeight, ceiling)
-            : autoHeight;
-      positions.push(roundSnapPointOffset(effectiveH - h, 'bottom'));
-      values.push(effectiveH > 0 ? h / effectiveH : 0);
-    }
-    return { windowH, effectiveH, ceiling, positions, values };
+    return {
+      ...getDetentGeometry(validDetentsRef.current, window.innerHeight, {
+        ...inputs,
+        peekHeight: livePeekHeight,
+        contentHeight: naturalHeightRef.current,
+      }),
+      // Positions are relative to the wrapper, which a panned visual viewport moves down.
+      wrapperTop: inputs.keyboardViewport?.top ?? 0,
+    };
   }, []);
 
   // Detent info for lifecycle events. Position/detent come from the active
@@ -726,69 +628,12 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     (live = false): DetentInfoEventPayload => {
       const snap = activeSnapPointRef.current;
       const index = snap != null ? validDetentsRef.current.indexOf(snap) : -1;
-      const { windowH, positions, values } = computeDetentGeometry();
-      const target = index >= 0 ? positions[index] : undefined;
+      const { windowH, positions, values, wrapperTop } = computeDetentGeometry();
+      const target = wrapperTop + (positions[index] ?? windowH);
       const position = live
-        ? (drawerContentRef.current?.getBoundingClientRect().top ?? target ?? windowH)
-        : (target ?? windowH);
+        ? (drawerContentRef.current?.getBoundingClientRect().top ?? target)
+        : target;
       return { index, position, detent: index >= 0 ? (values[index] ?? 0) : 0 };
-    },
-    [computeDetentGeometry]
-  );
-
-  // Mirror Android: interpolate fractional index and detent from the drawer's
-  // top-Y so continuous position updates (drag, animation) carry smooth values
-  // between detent boundaries.
-  const interpolateFromPosition = useCallback(
-    (position: number): { index: number; detent: number } => {
-      const { windowH, positions, values } = computeDetentGeometry();
-      const count = positions.length;
-      if (count === 0) return { index: -1, detent: 0 };
-
-      // Absorb subpixel drift from getBoundingClientRect so at-rest positions
-      // don't sneak into the below-first branch and emit near-zero negatives
-      // like `-1e-8` (which render as "-1" via JS scientific-notation toString).
-      const epsilon = 0.5;
-      const firstPos = positions[0]!;
-      const lastPos = positions[count - 1]!;
-
-      if (position > firstPos + epsilon) {
-        // Two ranges: index spans the full animation (windowH of wrapper
-        // travel) so it's smooth for driving dependent animations end-to-end;
-        // detent tracks the sheet's visible-height ratio (windowH - firstPos)
-        // so its 0–values[0] fade has fine resolution while the sheet is still
-        // in view. Both clamp to keep outputs in [-1, 0].
-        const indexRaw = (position - firstPos) / windowH;
-        const detentRaw = (position - firstPos) / Math.max(1, windowH - firstPos);
-        const indexProgress = Math.max(0, Math.min(1, indexRaw));
-        const detentProgress = Math.max(0, Math.min(1, detentRaw));
-        return {
-          index: -indexProgress,
-          detent: Math.max(0, values[0]! * (1 - detentProgress)),
-        };
-      }
-
-      if (count === 1) return { index: 0, detent: values[0]! };
-
-      // Clamp into the segment range so subpixel drift at the boundaries
-      // resolves cleanly to the nearest segment edge (index 0 or count-1).
-      const clamped = Math.max(lastPos, Math.min(firstPos, position));
-
-      for (let i = 0; i < count - 1; i++) {
-        const pos = positions[i]!;
-        const nextPos = positions[i + 1]!;
-        if (clamped >= nextPos && clamped <= pos) {
-          const range = pos - nextPos;
-          const progress = range > 0 ? (pos - clamped) / range : 0;
-          const clampedProgress = Math.max(0, Math.min(1, progress));
-          return {
-            index: i + clampedProgress,
-            detent: values[i]! + clampedProgress * (values[i + 1]! - values[i]!),
-          };
-        }
-      }
-
-      return { index: count - 1, detent: values[count - 1]! };
     },
     [computeDetentGeometry]
   );
@@ -796,14 +641,25 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const sizedLayoutRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
 
+  // The active detents since the sheet last rested, latest first
+  const visitedRef = useRef<number[]>([]);
+
   const handlePositionChange = useCallback(
-    (position: number) => {
-      const { index, detent } = interpolateFromPosition(position);
+    (position: number, lift: number, activeIndex: number) => {
+      const geometry = computeDetentGeometry();
+      const sheetTop = position - geometry.wrapperTop - lift;
+      const visited = visitedRef.current;
+      if (coincides(geometry.positions[activeIndex], sheetTop)) {
+        visitedRef.current = [activeIndex];
+      } else if (visited[0] !== activeIndex) {
+        visitedRef.current = [activeIndex, ...visited];
+      }
+      const { index, detent } = interpolateDetent(geometry, sheetTop, visitedRef.current);
       if (isOpenRef.current && !isPresentingRef.current) {
-        const { effectiveH, positions } = computeDetentGeometry();
+        const { effectiveH, positions } = geometry;
         setDisplayedBackgroundIndex((current) =>
           getDetentBackgroundIndex(
-            effectiveH - position,
+            effectiveH - sheetTop,
             positions.map((top) => effectiveH - top),
             current
           )
@@ -813,7 +669,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         nativeEvent: { index, position, detent, realtime: true },
       } as PositionChangeEvent);
     },
-    [interpolateFromPosition, computeDetentGeometry]
+    [computeDetentGeometry]
   );
 
   // Fire onMount once after first render. React-mount is the earliest point
@@ -827,6 +683,19 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   useEffect(() => {
     onMountRef.current?.({ nativeEvent: null } as MountEvent);
   }, []);
+
+  const { dismissAbove, descendants, getAbove } = useSheetStack(
+    handleRef,
+    drawerContentRef,
+    isOpen,
+    isFormSheet
+  );
+  const onDidFocusRef = useRef(onDidFocus);
+  const emitDidFocus = useCallback(() => {
+    if (phaseRef.current === 'presented' && getAbove().length === 0) {
+      onDidFocusRef.current?.({ nativeEvent: null } as DidFocusEvent);
+    }
+  }, [getAbove]);
 
   // Start at `false` so a mount with `isOpen=true` (autopresent via
   // `initialDetentIndex`) is detected as a false→true transition and fires
@@ -842,7 +711,9 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     if (!present) {
       // Mirror native: dismissing a sheet takes every sheet stacked above it
       // (iOS dismisses from the presenter; Android runs dismissStack first).
-      dismissDescendantsRef.current();
+      for (const entry of [...dismissingAboveRef.current].reverse()) {
+        entry.ref.current?.dismissQuietly();
+      }
       // Mirror native's lazy-mount cancel: dismissed before willPresent, no events
       if (!didEmitWillPresentRef.current) {
         setIsServerRendered(false);
@@ -862,7 +733,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         // A dismiss may already be underway (it lands on the next commit)
         if (phaseRef.current === 'presenting') phaseRef.current = 'presented';
         onDidPresentRef.current?.({ nativeEvent: computeDetentInfo() } as DidPresentEvent);
-        onDidFocusRef.current?.({ nativeEvent: null } as DidFocusEvent);
+        emitDidFocus();
         settle(resolvePresentRef);
       } else {
         phaseRef.current = 'dismissed';
@@ -879,10 +750,11 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     const start = () => {
       if (canceled) return;
       const drawer = drawerContentRef.current;
-      // Drawer hasn't mounted yet (Radix Presence defers the portal mount
-      // past the first effect pass), or its subtree isn't attached to the
-      // document yet (autopresent commits the portal before the app tree
-      // attaches, so nothing is measurable). Poll until it's live.
+      if (!present && !drawer) {
+        fireDone();
+        return;
+      }
+      // Autopresent can commit the portal before the provider attaches it.
       // Also poll while a dismiss before willPresent has canceled the present
       // but its close hasn't committed: the commit cleans this up, or a
       // present() batched with the close reuses this cycle once its detent commits.
@@ -906,14 +778,16 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         // transitions.
         didEmitWillPresentRef.current = true;
         onWillPresentRef.current?.({ nativeEvent: computeDetentInfo() } as WillPresentEvent);
-        onWillFocusRef.current?.({ nativeEvent: null } as WillFocusEvent);
+        if (getAbove().length === 0) {
+          onWillFocusRef.current?.({ nativeEvent: null } as WillFocusEvent);
+        }
       }
-      const wrapper = drawer.closest<HTMLElement>('[data-vaul-detached-wrapper]') ?? null;
+      const wrapper = drawer.closest<HTMLElement>('[data-truesheet-wrapper]') ?? null;
       const targets = wrapper ? [drawer, wrapper] : [drawer];
 
       const waitForSettle = (): void => {
         if (canceled) return;
-        // Force style recalc so transitions queued by vaul's effects this
+        // Force style recalc so transitions queued by the drawer this
         // commit are registered in `getAnimations()`. RAF callbacks run BEFORE
         // the frame's style recalc, and ignoring this returns a stale empty
         // list — we'd fire `did` immediately with nothing queued.
@@ -942,7 +816,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       canceled = true;
       window.cancelAnimationFrame(rafId);
     };
-  }, [isOpen, computeDetentInfo]);
+  }, [isOpen, computeDetentInfo, getAbove, emitDidFocus]);
 
   // Fire onDetentChange only while open→open, whenever the detent or its index
   // changes — including detents added or removed around the active one.
@@ -969,8 +843,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     onDetentChangeRef.current?.({ nativeEvent: computeDetentInfo() } as DetentChangeEvent);
   }, [isOpen, activeSnapPoint, activeDetentIndex, presentRequest, computeDetentInfo]);
 
-  // Vaul's `onDrag` fires once per pointermove while dragging; the first tick
-  // after an idle gap marks the drag boundary, so track it via a ref.
   const handleDrag = useCallback(() => {
     if (!isDraggingRef.current) {
       isDraggingRef.current = true;
@@ -984,24 +856,12 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     onDragEndRef.current?.({ nativeEvent: computeDetentInfo(true) } as DragEndEvent);
   }, [computeDetentInfo]);
 
-  const { isNested, dismissAbove, descendants, getAbove } = useSheetStack(
-    handleRef,
-    drawerContentRef,
-    isOpen,
-    isFormSheet
-  );
   dismissAboveRef.current = dismissAbove;
+  getAboveRef.current = getAbove;
   const getSheetsAbove = useCallback(
     () => getAbove().map((entry) => entry.nodeRef.current),
     [getAbove]
   );
-  // Captured per render: by the time the dismiss effect runs, this sheet has
-  // already been popped from the stack, so `dismissAbove` can't find it.
-  dismissDescendantsRef.current = () => {
-    for (let i = descendants.length - 1; i >= 0; i--) {
-      descendants[i]!.ref.current?.dismissQuietly();
-    }
-  };
 
   // Mirror Android: translate this sheet down to match the deepest descendant's
   // top so the whole stack visually aligns. Cascades because every ancestor
@@ -1010,16 +870,11 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   useEffect(() => {
     const parent = drawerContentRef.current;
     if (!parent) return;
-    // Skip while dismissing: this sheet's stack pop changes `descendants`,
-    // which would re-fire the effect and write `wrapper.style.transition =
-    // 'clip-path …'`, clobbering vaul's just-written `'transform …'` for the
-    // dismiss animation. Vaul fully owns this sheet's transitions on the way
-    // out — nothing to align with anymore.
     if (!isOpen) return;
-    const parentWrapper = parent.closest<HTMLElement>('[data-vaul-detached-wrapper]');
+    const parentWrapper = parent.closest<HTMLElement>('[data-truesheet-wrapper]');
 
-    const transition = `transform ${TRANSITIONS.DURATION}s cubic-bezier(${TRANSITIONS.EASE.join(',')}), --snap-point-height ${TRANSITIONS.DURATION}s cubic-bezier(${TRANSITIONS.EASE.join(',')})`;
-    const wrapperTransition = `clip-path ${TRANSITIONS.DURATION}s cubic-bezier(${TRANSITIONS.EASE.join(',')})`;
+    const transition = `transform ${SHEET_TRANSITION}`;
+    const wrapperTransition = `clip-path ${SHEET_TRANSITION}`;
     const CLIP_NONE = 'inset(0px round 0px)';
 
     // Animate clip-path on the wrapper. Dedupes via DOM read so repeat ticks
@@ -1041,41 +896,31 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       parentWrapper.style.clipPath = next;
     };
 
+    const setShift = (shift: number) => {
+      parent.style.transition = transition;
+      parent.style.transform = shift ? `translateY(${shift}px)` : '';
+    };
+
     if (descendants.length === 0) {
       if (!wasCascadedRef.current) return;
       wasCascadedRef.current = false;
-      parent.style.transition = transition;
-      parent.style.transform = '';
+      setShift(0);
       setClip(CLIP_NONE);
       return;
     }
     wasCascadedRef.current = true;
 
-    // Track the immediate child's *actual* top: its cascade transform when it
-    // was itself pushed behind a grandchild, else its own snap point. Mirrors
-    // Android's addTranslation propagating extra translation up the stack —
-    // a grandchild opening pushes this sheet only as far as our child moved.
-    const readTranslateY = (el: HTMLElement) => {
-      const match = el.style.transform.match(/translate3d\([^,]*,\s*(-?\d*\.?\d+)px/);
-      return match ? Number.parseFloat(match[1]!) : null;
-    };
-    const computeTargetY = () => {
-      const parentSnap =
-        Number.parseFloat(parent.style.getPropertyValue('--snap-point-height')) || 0;
-      const node = descendants[0]?.nodeRef.current;
-      if (!node) return parentSnap;
-      const childTop =
-        readTranslateY(node) ??
-        (Number.parseFloat(node.style.getPropertyValue('--snap-point-height')) || 0);
-      return Math.max(parentSnap, childTop);
-    };
+    const readTop = (node: HTMLElement) =>
+      Number.parseFloat(node.style.getPropertyValue('--sheet-top')) || 0;
+    const readShift = (node: HTMLElement) =>
+      Number.parseFloat(node.style.transform.slice('translateY('.length)) || 0;
 
     // When a form-sheet parent has a form-sheet descendant, clip the parent to
     // the child card's viewport box so it doesn't peek above/around. Only
     // applies when this sheet is itself form — a page parent should remain
     // visible behind/around a floating form child. Geometry comes from the
     // child's inline styles (not getBoundingClientRect) to read the at-rest
-    // box, unskewed by vaul's slide-in.
+    // box, unskewed by the slide-in.
     const applyFormClip = () => {
       const form = isFormSheet ? descendants.find((d) => d.isFormSheetRef.current) : undefined;
       if (!form) {
@@ -1083,11 +928,11 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         return;
       }
       const childDrawer = form.nodeRef.current;
-      const childWrapper = childDrawer?.closest<HTMLElement>('[data-vaul-detached-wrapper]');
+      const childWrapper = childDrawer?.closest<HTMLElement>('[data-truesheet-wrapper]');
       if (!parentWrapper || !childDrawer || !childWrapper) return;
-      const snapY =
-        Number.parseFloat(childDrawer.style.getPropertyValue('--snap-point-height')) || 0;
-      const childBottomGap = Number.parseFloat(childWrapper.style.bottom) || 0;
+      const snapY = readTop(childDrawer);
+      const childBottomGap =
+        Number.parseFloat(childWrapper.style.getPropertyValue('--sheet-gap')) || 0;
       const childMaxW = Number.parseFloat(childWrapper.style.maxWidth) || window.innerWidth;
       const formLeft = (window.innerWidth - childMaxW) / 2;
       const formRight = (window.innerWidth + childMaxW) / 2;
@@ -1107,29 +952,21 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       // stays put and the child simply overlays it. Full height is the sheet's
       // own ceiling — the viewport for a page sheet, the capped content-fit
       // height for a form sheet — so compare against where detent 1 lands.
-      const parentSnap =
-        Number.parseFloat(parent.style.getPropertyValue('--snap-point-height')) || 0;
+      const parentSnap = readTop(parent);
       const { effectiveH, ceiling } = computeDetentGeometry();
-      if (parentSnap <= effectiveH - ceiling + 0.5) {
-        parent.style.transition = transition;
-        parent.style.transform = '';
-        return;
-      }
-      // Mirror Android: stay put while the child is being dragged (its live
-      // transform would drag us along during drag-to-dismiss). The release
-      // snap rewrites the child's style and re-applies.
-      if (descendants[0]?.nodeRef.current?.classList.contains(DRAG_CLASS)) return;
-      const targetY = computeTargetY();
-      const currentY = readTranslateY(parent) ?? 0;
-      if (Math.abs(currentY - targetY) < 0.5) return;
-      parent.style.transition = transition;
-      parent.style.transform = `translate3d(0, ${targetY}px, 0)`;
+      const child = descendants[0]?.nodeRef.current;
+      // A covered list growing to full height must not surface behind its child.
+      const currentShift = readShift(parent);
+      const keepCovered = activeSnapPoint === 'auto' && currentShift > 0;
+      const shift =
+        !child || (!keepCovered && parentSnap <= effectiveH - ceiling + 0.5)
+          ? 0
+          : Math.max(0, readTop(child) + readShift(child) - parentSnap);
+      if (Math.abs(currentShift - shift) < 0.5) return;
+      setShift(shift);
     };
 
     const raf = requestAnimationFrame(apply);
-    // Vaul re-runs snapToPoint on window resize (e.g., mobile keyboard open)
-    // which clobbers the cascade transform. Re-apply whenever the parent's
-    // inline style changes.
     const observer = new MutationObserver(apply);
     observer.observe(parent, { attributes: true, attributeFilter: ['style'] });
     // The child's own cascade lands in a later frame — follow it when it moves.
@@ -1150,7 +987,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const onWillBlurRef = useRef(onWillBlur);
   const onDidBlurRef = useRef(onDidBlur);
   const onWillFocusRef = useRef(onWillFocus);
-  const onDidFocusRef = useRef(onDidFocus);
   const onDismissAttemptRef = useRef(onDismissAttempt);
   useEffect(() => {
     onWillBlurRef.current = onWillBlur;
@@ -1163,20 +999,18 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     onDismissAttemptRef.current?.({ nativeEvent: null } as DismissAttemptEvent);
   }, []);
 
-  const prevDescendantCountRef = useRef(0);
+  const covered = descendants.length > 0;
+  const wasCoveredRef = useRef(false);
   useEffect(() => {
-    const prevCount = prevDescendantCountRef.current;
-    const count = descendants.length;
-    prevDescendantCountRef.current = count;
-    if (!isOpen) return;
-    const gained = count > 0 && prevCount === 0;
-    const lost = count === 0 && prevCount > 0;
-    if (!gained && !lost) return;
+    const changed = covered !== wasCoveredRef.current;
+    wasCoveredRef.current = covered;
+    if (!isOpen || !changed) return;
 
-    if (gained) {
+    if (covered) {
       onWillBlurRef.current?.({ nativeEvent: null } as WillBlurEvent);
     } else {
       onWillFocusRef.current?.({ nativeEvent: null } as WillFocusEvent);
+      if (isPresentingRef.current) return;
     }
 
     const drawer = drawerContentRef.current;
@@ -1185,8 +1019,8 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     let canceled = false;
     const fireDone = () => {
       if (canceled) return;
-      if (gained) onDidBlurRef.current?.({ nativeEvent: null } as DidBlurEvent);
-      else onDidFocusRef.current?.({ nativeEvent: null } as DidFocusEvent);
+      if (covered) onDidBlurRef.current?.({ nativeEvent: null } as DidBlurEvent);
+      else emitDidFocus();
     };
     const rafId = window.requestAnimationFrame(() => {
       if (canceled) return;
@@ -1207,24 +1041,9 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       canceled = true;
       window.cancelAnimationFrame(rafId);
     };
-  }, [isOpen, descendants.length]);
+  }, [isOpen, covered, emitDidFocus]);
 
   const effectiveCornerRadius = cornerRadius ?? DEFAULT_CORNER_RADIUS;
-
-  // Shadow cast upward from the sheet's top edge toward the background. Matches
-  // Android's `elevation` semantics roughly — the sheet "lifts" off whatever is
-  // behind it. Scales linearly so higher elevation reads as more separation.
-  // Applied to the vaul wrapper (not the drawer) as `filter: drop-shadow`: the
-  // wrapper clips the drawer (overflow: hidden + contain: paint), which would
-  // cut off `box-shadow` on the drawer at the wrapper edges — visible in
-  // detached mode (bottom blur clipped in the floating gap) and when the
-  // wrapper is narrowed by maxWidth/anchor margins (lateral blur clipped at
-  // wrapper edges). drop-shadow on the wrapper follows the post-clip silhouette
-  // and isn't clipped by the wrapper itself.
-  const dropShadow =
-    elevation > 0
-      ? `drop-shadow(0 ${-elevation}px ${elevation * 3}px rgba(0, 0, 0, 0.15))`
-      : undefined;
 
   const backgroundLayerStyle: React.CSSProperties = {
     position: 'absolute',
@@ -1234,7 +1053,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     transition: isPresentingRef.current ? 'none' : 'background-color 200ms',
   };
 
-  // Vaul fades the overlay through its opacity, so the dim opacity goes into the color
   const resolvedOverlayStyle = useMemo<React.CSSProperties>(() => {
     const opacity = Math.min(1, Math.max(0, dimOpacity ?? DEFAULT_DIM_OPACITY));
     if (dimBlur) {
@@ -1257,45 +1075,51 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     };
   }, [dimColor, dimOpacity, dimBlur, colorScheme]);
 
+  // The shadow is cast upward from the sheet's top edge toward the background. Matches
+  // Android's `elevation` semantics roughly — the sheet "lifts" off whatever is
+  // behind it. Scales linearly so higher elevation reads as more separation.
   const mergedContentStyle = useMemo<React.CSSProperties>(
     () => ({
-      position: 'fixed',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      display: 'flex',
-      flexDirection: 'column',
       borderTopLeftRadius: effectiveCornerRadius,
       borderTopRightRadius: effectiveCornerRadius,
+      borderBottomLeftRadius: effectiveDetached ? effectiveCornerRadius : 0,
+      borderBottomRightRadius: effectiveDetached ? effectiveCornerRadius : 0,
       // Clip children to the rounded top so headers/content with their own
       // background don't bleed past the corners. `clip` (not `hidden`): a
       // hidden box is still a scroll container, so browser focus-reveal (e.g.
       // tapping a button near the sheet bottom) can scroll-offset the drawer —
-      // shifting content and blocking vaul's shouldDrag walk (scrollTop > 0).
+      // shifting content.
       overflow: 'clip',
-      // Lift content above iOS home indicator / bottom safe area when enabled.
-      // A relative footer owns the inset instead (see resolvedFooterStyle); an
-      // absolute footer floats over the content, so the content keeps its lift.
-      // A plugged scrollable keeps the lift too (contentInsetAdjustment
-      // 'automatic' | 'safe-area') — 'footer' | 'never' scroll edge-to-edge
-      // behind the indicator with user-applied content padding.
-      paddingBottom:
-        insetAdjustment === 'automatic' &&
-        !(footerOwnsInset && !absoluteFooter) &&
-        (!scrollableRef || insetBehavior === 'automatic' || insetBehavior === 'safe-area')
+      boxShadow:
+        elevation > 0 ? `0 ${-elevation}px ${elevation * 3}px rgba(0, 0, 0, 0.15)` : undefined,
+      // Continues an attached sheet below the bottom edge, where Safari's rubber band shows it.
+      // Unlike an element, the outset doesn't extend the scroll range.
+      borderImage: effectiveDetached
+        ? undefined
+        : `linear-gradient(${String(backgroundColor)}, ${String(backgroundColor)}) 1 / 0 0 100vh / 0 0 100vh`,
+    }),
+    [effectiveCornerRadius, effectiveDetached, elevation, backgroundColor]
+  );
+
+  // Lift content above iOS home indicator / bottom safe area when enabled.
+  // A relative footer owns the inset instead (see resolvedFooterStyle); an
+  // absolute footer floats over the content, so the content keeps its lift.
+  // A plugged scrollable keeps the lift too (contentInsetAdjustment
+  // 'automatic' | 'safe-area') — 'footer' | 'never' scroll edge-to-edge
+  // behind the indicator with user-applied content padding.
+  const liftsContent =
+    insetAdjustment === 'automatic' &&
+    (!scrollableRef || insetBehavior === 'automatic' || insetBehavior === 'safe-area');
+  const layoutStyle: React.CSSProperties = {
+    ...sizedLayoutStyle,
+    // The footer is pinned outside of the layout. A relative one takes up its space.
+    paddingBottom:
+      footer && !absoluteFooter
+        ? footerHeight
+        : liftsContent
           ? 'env(safe-area-inset-bottom, 0px)'
           : 0,
-    }),
-    [
-      effectiveCornerRadius,
-      insetAdjustment,
-      footerOwnsInset,
-      absoluteFooter,
-      scrollableRef,
-      insetBehavior,
-    ]
-  );
+  };
 
   const defaultGrabberColor =
     colorScheme === undefined
@@ -1305,22 +1129,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         : DEFAULT_GRABBER_COLOR_LIGHT;
 
   const grabberHeight = grabberOptions?.height ?? DEFAULT_GRABBER_HEIGHT;
-
-  // Footer is rendered inside the wrapper via `detachedSiblings`, so it
-  // follows the wrapper on dismiss and drag-overshoot. Positioning is
-  // relative to the wrapper (contain: paint creates the containing block).
-  const footerFloatStyle = useMemo<React.CSSProperties>(
-    () => ({
-      position: 'fixed',
-      left: 0,
-      right: 0,
-      bottom: 0,
-      // Wrapper has `pointer-events: none` to let clicks fall through; the
-      // footer must opt back in.
-      pointerEvents: 'auto',
-    }),
-    []
-  );
 
   // Form-sheet style (presentation='form'): centered floating card with a
   // default width and a height fit to content. We reuse the existing detached
@@ -1351,11 +1159,9 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         : undefined;
 
       const needsMargins = maxWidth != null || isWideFormSheet || detached;
-      if (!needsMargins && !dropShadow) return undefined;
+      if (!needsMargins) return undefined;
 
       const next: React.CSSProperties = {};
-      if (dropShadow) next.filter = dropShadow;
-      if (!needsMargins) return next;
 
       let marginInlineStart: number | string;
       let marginInlineEnd: number | string;
@@ -1380,7 +1186,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
 
     // The window's size is unknown until hydrated: both sizings go in CSS variables, which
     // `serverRenderingCss` applies in the window they're for.
-    const next: Record<string, unknown> = dropShadow ? { filter: dropShadow } : {};
+    const next: Record<string, unknown> = {};
     for (const [isWide, variables] of [
       [false, WRAPPER_VARIABLES],
       [true, WIDE_WRAPPER_VARIABLES],
@@ -1400,7 +1206,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     placement,
     placementOffset,
     detached,
-    dropShadow,
   ]);
 
   // Absolute-position the grabber so it overlays the content top-edge
@@ -1418,9 +1223,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       borderRadius: grabberOptions?.cornerRadius ?? grabberHeight / 2,
       backgroundColor: (grabberOptions?.color ?? defaultGrabberColor) as string,
       opacity: 1,
-      // Above absolute-positioned headers (which often use zIndex:1 to overlay
-      // scroll content) so the grabber stays draggable — critical when
-      // `handleOnly` mode means only the grabber can drag the sheet.
       zIndex: 2,
     }),
     [grabberOptions, grabberHeight, defaultGrabberColor]
@@ -1430,7 +1232,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     <TrueSheetPeekContext.Provider value={peekContext}>
       <Drawer.Root
         open={isOpen}
-        onOpenChange={handleOpenChange}
+        onDismiss={dismissSheet}
         onPositionChange={handlePositionChange}
         onDrag={handleDrag}
         onRelease={handleRelease}
@@ -1438,12 +1240,9 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         dismissThreshold={dismissThreshold}
         onDismissAttempt={handleDismissAttempt}
         draggable={draggable}
-        repositionInputs={false}
-        modal={dimmed}
-        nested={isNested}
-        detached={effectiveDetached}
-        detachedOffset={effectiveDetachedOffset}
-        detachedRadius={effectiveCornerRadius}
+        dimmed={dimmed}
+        gap={gap}
+        shadowSize={elevation * 4}
         maxContentHeight={effectiveMaxContentHeight}
         peekHeight={peekHeight}
         initialAnimated={shouldAutoPresent ? initialDetentAnimated && !isServerRendered : true}
@@ -1451,8 +1250,9 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
         contentHeight={measuredContentHeight}
         keyboardViewport={keyboardViewport}
         activeSnapPoint={activeSnapPoint}
-        setActiveSnapPoint={handleSetActiveSnapPoint}
-        {...snapPointsProps}
+        setActiveSnapPoint={setActiveSnapPoint}
+        snapPoints={validDetents}
+        fadeFromIndex={Math.min(dimmedDetentIndex, validDetents.length - 1)}
       >
         <SheetPortal container={portalContainer ?? undefined} getSheetsAbove={getSheetsAbove}>
           {!isHydrated && (
@@ -1461,49 +1261,40 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
             </style>
           )}
           <Drawer.Overlay style={resolvedOverlayStyle} />
-          <Drawer.Content
-            ref={handleDrawerRef}
-            style={mergedContentStyle}
-            onPointerDownOutside={handlePointerDownOutside}
-            detachedSiblings={
-              footer && absoluteFooter ? (
-                <div style={footerFloatStyle}>
-                  <View ref={footerElRef} style={resolvedFooterStyle} onLayout={handleFooterLayout}>
-                    {isValidElement(footer) ? footer : createElement(footer)}
-                  </View>
-                </div>
-              ) : undefined
-            }
-          >
+          <Drawer.Content ref={handleDrawerRef} style={mergedContentStyle}>
             <div aria-hidden style={backgroundLayerStyle} />
             <Drawer.Title style={visuallyHiddenStyle}>
               {accessibilityOptions?.paneTitle ?? 'Sheet'}
             </Drawer.Title>
-            {grabber && <Drawer.Handle style={handleStyle} />}
-            <div
-              ref={sizedLayoutRef}
-              style={sizedLayoutStyle}
-              data-vaul-scroll-locked={isScrollLocked ? '' : undefined}
-            >
-              <TrueSheetBackground background={background} backgroundStyle={backgroundStyle} />
-              {header && (
-                <View ref={headerElRef} style={resolvedHeaderStyle} onLayout={handleHeaderLayout}>
-                  {isValidElement(header) ? header : createElement(header)}
-                </View>
-              )}
-              <View ref={contentRef} style={[contentStyle, style]} onLayout={handleContentLayout}>
-                {children}
-              </View>
-              {footer && !absoluteFooter && (
+            {grabber && draggable && <Drawer.Handle style={handleStyle} />}
+            <Drawer.Body>
+              <div ref={sizedLayoutRef} style={layoutStyle}>
+                <TrueSheetBackground background={background} backgroundStyle={backgroundStyle} />
+                {header && (
+                  <View ref={headerElRef} style={resolvedHeaderStyle} onLayout={measureHeights}>
+                    {isValidElement(header) ? header : createElement(header)}
+                  </View>
+                )}
                 <View
-                  ref={footerElRef}
-                  style={[relativeFooterStyle, resolvedFooterStyle]}
-                  onLayout={handleFooterLayout}
+                  ref={contentRef}
+                  style={[
+                    contentStyle,
+                    // Fills the peek detent, where the footer is out of view
+                    footer && !absoluteFooter && { minHeight: peekContentHeight },
+                    style,
+                  ]}
                 >
+                  {children}
+                </View>
+              </div>
+            </Drawer.Body>
+            {footer && (
+              <Drawer.Footer minBottom={absoluteFooter ? 0 : footerTop + footerHeight}>
+                <View ref={footerElRef} style={resolvedFooterStyle} onLayout={measureHeights}>
                   {isValidElement(footer) ? footer : createElement(footer)}
                 </View>
-              )}
-            </div>
+              </Drawer.Footer>
+            )}
           </Drawer.Content>
         </SheetPortal>
       </Drawer.Root>
@@ -1528,7 +1319,13 @@ const moveLayer = (container: HTMLElement, layer: HTMLElement, before: Element |
     return;
   }
   const focused = document.activeElement;
+  // The sheet's position is its scroll offset
+  const scrolled = Array.from(
+    layer.querySelectorAll<HTMLElement>('[data-truesheet-scroll]'),
+    (node) => [node, node.scrollTop] as const
+  );
   container.insertBefore(layer, before);
+  for (const [node, top] of scrolled) node.scrollTop = top;
   if (focused instanceof HTMLElement && layer.contains(focused)) {
     focused.focus({ preventScroll: true });
   }
@@ -1566,8 +1363,8 @@ const ServerRenderedPortal = ({ children, container, getSheetsAbove }: SheetPort
       // A portaled sheet's dim is the container's child before its wrapper
       const overlay = node.previousElementSibling;
       before =
-        node.hasAttribute('data-vaul-detached-wrapper') &&
-        overlay?.hasAttribute('data-vaul-overlay')
+        node.hasAttribute('data-truesheet-wrapper') &&
+        overlay?.hasAttribute('data-truesheet-overlay')
           ? overlay
           : node;
       break;
@@ -1603,7 +1400,7 @@ const WIDE_WRAPPER_VARIABLES = {
 const getWrapperSizingRule = (
   variables: typeof WRAPPER_VARIABLES | typeof WIDE_WRAPPER_VARIABLES
 ) =>
-  `[data-vaul-detached-wrapper] {
+  `[data-truesheet-wrapper] {
   max-width: var(${variables.maxWidth}, none);
   margin-inline-start: var(${variables.marginInlineStart}, 0);
   margin-inline-end: var(${variables.marginInlineEnd}, 0);
@@ -1640,11 +1437,6 @@ const overlayStyle: React.CSSProperties = {
   backgroundColor: 'rgba(0, 0, 0, 0.5)',
 };
 
-// Pinned to the sheet's bottom edge — takes up layout space below the content
-const relativeFooterStyle = {
-  marginTop: 'auto',
-} as const;
-
 // Floats over the content so it doesn't take up layout space
 const absoluteHeaderStyle = {
   position: 'absolute',
@@ -1654,18 +1446,17 @@ const absoluteHeaderStyle = {
   zIndex: 1,
 } as const;
 
-const SIZED_LAYOUT_HEIGHT = 'calc(100% - var(--snap-point-height, 0px))';
-
 const sizedLayoutStyle: React.CSSProperties = {
   position: 'absolute',
   top: 0,
   left: 0,
   right: 0,
-  height: SIZED_LAYOUT_HEIGHT,
+  height: '100%',
   display: 'flex',
   flexDirection: 'column',
   boxSizing: 'border-box',
-  paddingBottom: 'inherit',
+  // Keep content z-indexes below the absolute footer, as on native
+  isolation: 'isolate',
 };
 
 const contentStyle = { flexShrink: 1, minHeight: 0 } as const;
