@@ -214,6 +214,15 @@ static char TrueSheetAccessibilityHiddenViewsKey;
   return [presented isKindOfClass:[TrueSheetViewController class]] && !presented.isBeingDismissed;
 }
 
+// YES while a controller on top moves this sheet: UIKit pushes it back, or takes it
+// out of the window. A transparent modal leaves it in place, still at rest.
+- (BOOL)isDisplacedByChild {
+  UIViewController *presented = self.presentedViewController;
+  UIModalPresentationStyle style = presented.modalPresentationStyle;
+  return presented != nil && style != UIModalPresentationOverFullScreen &&
+         style != UIModalPresentationOverCurrentContext;
+}
+
 - (UIView *)presentedView {
   return self.sheet.presentedView;
 }
@@ -1338,7 +1347,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
     // step (presenting/dismissing) — emit the target non-realtime so JS
     // animates to it — or direct per-frame re-layouts while the child drags,
     // which stay realtime. Mid-drag no child is on top, so drags emit realtime.
-    BOOL realtime = self.presentedViewController == nil || !self.isPresentedViewAnimating;
+    BOOL realtime = !self.isDisplacedByChild || !self.isPresentedViewAnimating;
 
     // A layout pass at rest can nudge the frame by a sub-pixel amount
     // (pixel-grid snapping after present), leaving the interpolated index
@@ -1346,7 +1355,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
     // at the current detent so the drift is absorbed instead of emitted.
     // The tight threshold keeps real movement (e.g. scroll-driven expansion
     // or a drag hovering near the detent) from being absorbed.
-    if (!_isDragging && self.presentedViewController == nil && !self.isPresentedViewAnimating) {
+    if (!_isDragging && !self.isDisplacedByChild && !self.isPresentedViewAnimating) {
       NSInteger index = self.currentDetentIndex;
       CGFloat expectedHeight = [_detentCalculator resolvedHeightForIndex:index];
       CGFloat actualHeight = self.screenHeight - self.currentPosition;
@@ -1634,9 +1643,9 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   _pendingContentSizeChange = NO;
   _pendingDetentsChange = NO;
 
-  // Don't learn while a child sits on top — the deck transform skews the
+  // Don't learn while a child displaces this sheet — the deck transform skews the
   // measured frame; the next unobstructed settle learns.
-  if (self.presentedViewController == nil) {
+  if (!self.isDisplacedByChild) {
     [self learnOffsetForDetentIndex:index];
     [self correctHingeOffsetForIndex:index];
   }
@@ -1786,8 +1795,8 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
     .index = [self interpolatedIndexForPosition:position],
   };
 
-  // A child on top only pushes this sheet back, its detent stays.
-  if (!presented) {
+  // A child that displaces this sheet doesn't change its detent.
+  if (!self.isDisplacedByChild) {
     _dimView.alpha = [self dimAlphaForPosition:position index:state.index];
   }
 
