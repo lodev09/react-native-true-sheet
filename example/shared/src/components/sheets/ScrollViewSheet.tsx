@@ -109,7 +109,7 @@ export const ScrollViewSheet = forwardRef<TrueSheet, ScrollViewSheetProps>((prop
   // iOS: the list mounts as the sheet expands. Its views must appear in place,
   // not grow in from a zero frame inside the resize animation.
   useEffect(() => {
-    if (showList) TrueSheet.resize('scrollview', 1);
+    if (showList && Platform.OS !== 'web') TrueSheet.resize('scrollview', 1);
   }, [showList]);
 
   return (

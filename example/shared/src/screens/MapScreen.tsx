@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ComponentType,
+} from 'react';
 import {
   Platform,
   ScrollView,
@@ -34,7 +41,15 @@ import { TrueSheetProvider } from '@lodev09/react-native-true-sheet';
 import { ReanimatedTrueSheetProvider } from '@lodev09/react-native-true-sheet/reanimated';
 
 import { Button, ButtonGroup, DemoContent, Footer, Header, Spacer, Text } from '../components';
-import { BLUE, DARK, GAP, HEADER_HEIGHT, SPACING, useInputAlignmentRect } from '../utils';
+import {
+  BLUE,
+  DARK,
+  GAP,
+  HEADER_HEIGHT,
+  SPACING,
+  followSheet,
+  useInputAlignmentRect,
+} from '../utils';
 
 import {
   BasicSheet,
@@ -96,6 +111,8 @@ const MapScreenInner = ({
   const isTablet = Math.min(width, height) >= 600;
 
   const sheetRef = useRef<TrueSheet>(null);
+  const floatingControlRef = useRef<ComponentRef<typeof View>>(null);
+  const contentRef = useRef<ComponentRef<typeof View>>(null);
 
   const basicSheet = useRef<TrueSheet>(null);
   const promptSheet = useRef<TrueSheet>(null);
@@ -145,16 +162,24 @@ const MapScreenInner = ({
   const maxContentWidth = anchorLeft ? width * 0.4 : 500;
   const sheetOffset = isTablet ? -(width - maxContentWidth) / 2 + SPACING : 0;
 
-  const floatingControlStyles = useAnimatedStyle(() => {
-    const translateY = Math.min(-HEADER_HEIGHT, -(height - animatedPosition.value));
-    const translateX = withSpring(anchorLeft ? sheetOffset * 2 : sheetOffset, {
+  const getTranslateY = (position: number) => {
+    'worklet';
+    return Math.min(-HEADER_HEIGHT, position - height);
+  };
+
+  const followStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: getTranslateY(animatedPosition.value) }],
+  }));
+
+  // Not a `translateX`, as `followSheet` replaces the whole transform
+  const anchorStyle = useAnimatedStyle(() => ({
+    right: withSpring(SPACING - (anchorLeft ? sheetOffset * 2 : sheetOffset), {
       damping: 500,
       stiffness: 1000,
       mass: 3,
       overshootClamping: true,
-    });
-    return { transform: [{ translateX }, { translateY }] };
-  });
+    }),
+  }));
 
   return (
     <View style={styles.container}>
@@ -167,8 +192,9 @@ const MapScreenInner = ({
         </View>
       )}
       <AnimatedButton
+        ref={floatingControlRef}
         activeOpacity={0.6}
-        style={[styles.floatingControl, floatingControlStyles]}
+        style={[styles.floatingControl, anchorStyle, followStyle]}
         onPress={() => sheetRef.current?.present(0)}
       />
       <ReanimatedTrueSheet
@@ -213,6 +239,8 @@ const MapScreenInner = ({
           );
         }}
         onDragBegin={(e: DragBeginEvent) => {
+          // On web, keeps the button from trailing the sheet
+          followSheet(floatingControlRef.current, contentRef.current, getTranslateY);
           log(
             `dragBegin i:${e.nativeEvent.index} d:${e.nativeEvent.detent} y:${Math.round(e.nativeEvent.position)}`
           );
@@ -232,7 +260,7 @@ const MapScreenInner = ({
           alwaysBounceVertical={false}
           contentContainerStyle={styles.content}
         >
-          <View style={styles.heading}>
+          <View ref={contentRef} style={styles.heading}>
             <Text style={styles.title}>True Sheet</Text>
             <Text style={styles.subtitle}>The true native bottom sheet experience.</Text>
           </View>
@@ -322,7 +350,6 @@ export const MapScreen = (props: MapScreenProps) => {
 const styles = StyleSheet.create({
   floatingControl: {
     position: 'absolute',
-    right: SPACING,
     bottom: SPACING,
     height: SPACING * 3,
     width: SPACING * 3,

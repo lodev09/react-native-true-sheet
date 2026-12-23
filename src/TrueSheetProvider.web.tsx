@@ -22,7 +22,7 @@ export interface SheetHandle {
 type SheetRef = RefObject<SheetHandle | null>;
 type NodeRef = RefObject<HTMLDivElement | null>;
 
-interface StackEntry {
+export interface StackEntry {
   ref: SheetRef;
   nodeRef: NodeRef;
   isFormSheetRef: RefObject<boolean>;
@@ -207,7 +207,6 @@ export function useSheetStack(
 
   const stack = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const stackIndex = stack.findIndex((e) => e.ref === ref);
-  const isNested = stackIndex > 0;
   const descendants = useMemo<readonly StackEntry[]>(
     () => (stackIndex < 0 ? EMPTY_STACK : stack.slice(stackIndex + 1)),
     [stack, stackIndex]
@@ -230,5 +229,5 @@ export function useSheetStack(
     [getAbove]
   );
 
-  return { descendants, isNested, dismissAbove, getAbove };
+  return { descendants, dismissAbove, getAbove };
 }

@@ -11,3 +11,9 @@ export const DEFAULT_GRABBER_COLOR_DARK = 'rgba(255, 255, 255, 0.3)';
 export const DEFAULT_GRABBER_WIDTH = 32;
 export const DEFAULT_GRABBER_HEIGHT = 4;
 export const DEFAULT_GRABBER_TOP_MARGIN = 8;
+export const DEFAULT_PEEK_HEIGHT = 150;
+export const SHEET_DURATION = 500;
+export const SHEET_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)';
+export const SHEET_TRANSITION = `${SHEET_DURATION}ms ${SHEET_EASING}`;
+// The spring @gorhom/bottom-sheet closes with: damping 500, stiffness 1000, mass 3
+export const SHEET_EXIT_TRANSITION = '450ms cubic-bezier(0.28, 0.38, 0.08, 1)';

@@ -75,12 +75,14 @@ export const useSheetScreenState = (props: UseSheetScreenStateProps) => {
     [emit, routeKey]
   );
 
-  // A dismiss already underway (swipe or back press) must not be dismissed again when
-  // navigation marks the route closing before it finishes
   const onWillDismiss = useCallback(() => {
-    isDismissedRef.current = true;
+    // A swipe or back press starts outside the router. Mark it before a listener pushes another sheet.
+    if (!isDismissedRef.current) {
+      isDismissedRef.current = true;
+      dispatch({ type: 'WILL_DISMISS', source: routeKey });
+    }
     emitEvent('sheetWillDismiss', undefined);
-  }, [emitEvent]);
+  }, [dispatch, routeKey, emitEvent]);
 
   const onDidDismiss = useCallback(() => {
     emitEvent('sheetDidDismiss', undefined);

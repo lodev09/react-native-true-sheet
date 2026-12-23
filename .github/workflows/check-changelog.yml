@@ -1,6 +1,6 @@
 name: Check Changelog
 on:
-  pull_request_target:
+  pull_request:
     branches:
       - main
     types:
@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  pull-requests: write
+  contents: read
 
 jobs:
   check-changelog:
@@ -30,52 +30,27 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Check changelog entry
-        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
-        with:
-          script: |
-            const { execSync } = require('child_process');
-            const files = execSync('git diff --name-only origin/main...HEAD').toString();
-            const hasChangelog = files.split('\n').some(f => f.trim() === 'CHANGELOG.md');
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          changed=$(git diff --name-only origin/main...HEAD -- CHANGELOG.md)
+          if [ -n "$changed" ]; then
+            echo "Changelog entry found."
+            exit 0
+          fi
 
-            if (hasChangelog) {
-              console.log('Changelog entry found.');
-              return;
-            }
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          This PR is missing a changelog entry.
 
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-            });
+          Add the following under the **Unreleased** section in \`CHANGELOG.md\`:
+          \`\`\`
+          - **platform**: Description. ([#$PR_NUMBER]($PR_URL) by [@$AUTHOR](https://github.com/$AUTHOR))
+          \`\`\`
 
-            const marker = '<!-- check-changelog -->';
-            const existing = comments.find(c => c.body.includes(marker));
-            const author = context.payload.pull_request.user.login;
-            const pr = context.payload.pull_request;
-            const prNumber = pr.number;
-            const prUrl = pr.html_url;
-            const authorUrl = `https://github.com/${author}`;
+          See [CONTRIBUTING.md](https://github.com/lodev09/react-native-true-sheet/blob/main/CONTRIBUTING.md#sending-a-pull-request) for more details.
+          EOF
 
-            const body = [
-              marker,
-              `Hey @${author}, this PR is missing a changelog entry.`,
-              '',
-              `Add the following under the **Unreleased** section in \`CHANGELOG.md\`:`,
-              '```',
-              `- **platform**: Description. ([#${prNumber}](${prUrl}) by [@${author}](${authorUrl}))`,
-              '```',
-              '',
-              'See [CONTRIBUTING.md](https://github.com/lodev09/react-native-true-sheet/blob/main/CONTRIBUTING.md#sending-a-pull-request) for more details.',
-            ].join('\n');
-
-            // Skip commenting on first open — changelog is typically added after PR creation
-            if (context.payload.action !== 'opened' && !existing) {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body,
-              });
-            }
-
-            core.setFailed('Missing changelog entry. Please update CHANGELOG.md or add the \'no changelog\' label.');
+          echo "::error::Missing changelog entry. Please update CHANGELOG.md or add the 'no changelog' label."
+          exit 1
