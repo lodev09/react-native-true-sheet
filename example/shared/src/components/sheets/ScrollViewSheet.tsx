@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Platform,
   Pressable,
+  type ScrollViewInstance,
 } from 'react-native';
 import { TrueSheet, TrueSheetPeek, type TrueSheetProps } from '@lodev09/react-native-true-sheet';
 
@@ -97,7 +98,7 @@ const Carousel = () => (
 );
 
 export const ScrollViewSheet = forwardRef<TrueSheet, ScrollViewSheetProps>((props, ref) => {
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
   const [showList, setShowList] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 

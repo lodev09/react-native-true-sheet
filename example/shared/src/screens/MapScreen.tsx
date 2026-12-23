@@ -15,6 +15,7 @@ import {
   View,
   type StyleProp,
   type ViewStyle,
+  type ViewInstance,
 } from 'react-native';
 import {
   TrueSheet,
@@ -120,8 +121,8 @@ const MapScreenInner = ({
   const flatListSheet = useRef<TrueSheet>(null);
   const gestureSheet = useRef<TrueSheet>(null);
 
-  const basicButton = useRef<View>(null);
-  const flatListButton = useRef<View>(null);
+  const basicButton = useRef<ViewInstance>(null);
+  const flatListButton = useRef<ViewInstance>(null);
   const inputRect = useInputAlignmentRect();
 
   const [anchorLeft, setAnchorLeft] = useState(false);

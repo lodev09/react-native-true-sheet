@@ -1,5 +1,20 @@
 /* eslint-env jest */
 
+// RN 0.88 reads `__nativeTag`, but its jest preset still mocks host components with `_nativeTag`
+jest.mock(
+  'react-native/Libraries/ReactNative/ReactFabricPublicInstance/ReactFabricPublicInstance',
+  () => {
+    const actual = jest.requireActual(
+      'react-native/Libraries/ReactNative/ReactFabricPublicInstance/ReactFabricPublicInstance'
+    );
+    return {
+      ...actual,
+      getNativeTagFromPublicInstance: (instance) =>
+        actual.getNativeTagFromPublicInstance(instance) ?? instance._nativeTag,
+    };
+  }
+);
+
 // Mock the native module
 jest.mock('./src/specs/NativeTrueSheetModule', () => ({
   __esModule: true,
