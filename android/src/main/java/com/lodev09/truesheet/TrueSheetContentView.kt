@@ -1,6 +1,7 @@
 package com.lodev09.truesheet
 
 import android.annotation.SuppressLint
+import android.graphics.Rect
 import android.os.Build
 import android.text.Editable
 import android.text.TextWatcher
@@ -533,8 +534,14 @@ class TrueSheetContentView(private val reactContext: ThemedReactContext) : React
       caretTop = textTop + layout.getLineTop(line)
       caretBottom = textTop + layout.getLineBottom(line)
     } else {
-      caretTop = viewTop
-      caretBottom = viewTop + focusedView.height
+      // A view that draws its own fields, such as a Compose host, reports the
+      // focused one here, or an empty rect when it has none. Others report
+      // their bounds, offset by their own scroll.
+      val focusedRect = Rect()
+      focusedView.getFocusedRect(focusedRect)
+      if (focusedRect.isEmpty) focusedView.getDrawingRect(focusedRect)
+      caretTop = viewTop + focusedRect.top - focusedView.scrollY
+      caretBottom = viewTop + focusedRect.bottom - focusedView.scrollY
     }
 
     val offset = keyboardScrollOffset.toInt()

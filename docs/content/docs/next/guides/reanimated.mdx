@@ -97,6 +97,10 @@ function MyComponent() {
 | `animatedIndex` | `SharedValue<number>` | The current detent index as a continuous float. Interpolates smoothly between detent indices during drag (e.g., `0.5` when halfway between index 0 and 1). |
 | `animatedDetent` | `SharedValue<number>` | The current detent value (0-1 fraction of screen height). Interpolates smoothly between detent values as the sheet is dragged. |
 
+:::info
+On web, a view that follows these values trails the sheet by about a frame during a touch drag. See [Views That Follow the Sheet](web#views-that-follow-the-sheet).
+:::
+
 ## Examples
 
 See the [example app](https://github.com/lodev09/react-native-true-sheet/tree/main/example) for complete implementations.
