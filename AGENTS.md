@@ -18,7 +18,7 @@
 
 Where things live:
 
-- `example/`: `bare`, `expo` (also runs on web), and `expo-57` apps. Repro screens are in `example/expo/app/repro/`.
+- `example/`: `bare` and `expo` (also runs on web) apps. Repro screens are in `example/expo/app/repro/`.
 - `docs/content/docs/next/`: the docs to edit. `latest/` and `v3/` are snapshots. `scripts/release.sh` copies `next/` to `latest/` on each release.
 - `skills/truesheet-usage/`: the consumer-facing AI skill.
 - `.agents/skills/`: repo skills (`changelog`, `e2e`, `preview`).

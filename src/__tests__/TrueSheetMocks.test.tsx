@@ -1,5 +1,5 @@
 import { createRef } from 'react';
-import { Text, View } from 'react-native';
+import { Text, View, type ViewInstance } from 'react-native';
 import { render } from '@testing-library/react-native';
 
 // Import the mocks
@@ -83,7 +83,7 @@ describe('TrueSheet Mocks', () => {
     });
 
     it('should keep element and ref props off the view', () => {
-      const ref = createRef<View>();
+      const ref = createRef<ViewInstance>();
       const { getByTestId } = render(
         <TrueSheet
           testID="sheet"
@@ -254,7 +254,7 @@ describe('TrueSheet Mocks', () => {
     });
 
     it('should keep element and ref props off the view', () => {
-      const ref = createRef<View>();
+      const ref = createRef<ViewInstance>();
       const { getByTestId } = render(
         <ReanimatedTrueSheet
           testID="sheet"

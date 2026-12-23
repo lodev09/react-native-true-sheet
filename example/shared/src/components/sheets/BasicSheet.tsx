@@ -1,5 +1,12 @@
 import { forwardRef, useEffect, useRef, useState, type Ref, useImperativeHandle } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, type TextInput } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  type ScrollViewInstance,
+  type TextInputInstance,
+} from 'react-native';
 import Animated, {
   FadeIn,
   FadeInDown,
@@ -69,8 +76,8 @@ export const BasicSheet = forwardRef((props: BasicSheetProps, ref: Ref<TrueSheet
   const { onNavigateToModal, onNavigateToTest, ...rest } = props;
   const sheetRef = useRef<TrueSheet>(null);
   const childSheet = useRef<TrueSheet>(null);
-  const childScrollRef = useRef<ScrollView>(null);
-  const childInputRef = useRef<TextInput>(null);
+  const childScrollRef = useRef<ScrollViewInstance>(null);
+  const childInputRef = useRef<TextInputInstance>(null);
   const overlaySheet = useRef<TrueSheet>(null);
   const [contentCount, setContentCount] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
