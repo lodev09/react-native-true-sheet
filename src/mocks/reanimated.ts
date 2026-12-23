@@ -70,10 +70,16 @@ export class ReanimatedTrueSheet extends React.Component<TrueSheetProps, TrueShe
   }
 
   render() {
-    const { children, background, backgroundStyle } = this.props;
+    const { children, background, backgroundStyle, ...rest } = this.props;
+    // Elements and refs on the view make snapshots serialize the fiber tree
+    delete rest.header;
+    delete rest.footer;
+    delete rest.scrollableRef;
+    delete rest.transitionRef;
+
     return React.createElement(
       View,
-      this.props,
+      rest,
       React.createElement(TrueSheetBackground, { background, backgroundStyle }),
       this.renderHeader(),
       children,

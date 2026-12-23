@@ -1,4 +1,5 @@
-import { Text } from 'react-native';
+import { createRef } from 'react';
+import { Text, View } from 'react-native';
 import { render } from '@testing-library/react-native';
 
 // Import the mocks
@@ -79,6 +80,24 @@ describe('TrueSheet Mocks', () => {
         detents: ['auto'],
         style: { flex: 1 },
       });
+    });
+
+    it('should keep element and ref props off the view', () => {
+      const ref = createRef<View>();
+      const { getByTestId } = render(
+        <TrueSheet
+          testID="sheet"
+          header={<Text>Header</Text>}
+          footer={<Text>Footer</Text>}
+          background={<Text>Background</Text>}
+          scrollableRef={ref}
+          transitionRef={ref}
+        >
+          <View ref={ref} />
+        </TrueSheet>
+      );
+
+      expect(Object.keys(getByTestId('sheet').props).sort()).toEqual(['children', 'testID']);
     });
 
     it('should call static present method', async () => {
@@ -232,6 +251,24 @@ describe('TrueSheet Mocks', () => {
 
       expect(sheet).not.toBeNull();
       expect(sheet?.props).toMatchObject({ accessibilityLabel: 'Sheet', detents: ['auto'] });
+    });
+
+    it('should keep element and ref props off the view', () => {
+      const ref = createRef<View>();
+      const { getByTestId } = render(
+        <ReanimatedTrueSheet
+          testID="sheet"
+          header={<Text>Header</Text>}
+          footer={<Text>Footer</Text>}
+          background={<Text>Background</Text>}
+          scrollableRef={ref}
+          transitionRef={ref}
+        >
+          <View ref={ref} />
+        </ReanimatedTrueSheet>
+      );
+
+      expect(Object.keys(getByTestId('sheet').props).sort()).toEqual(['children', 'testID']);
     });
   });
 
