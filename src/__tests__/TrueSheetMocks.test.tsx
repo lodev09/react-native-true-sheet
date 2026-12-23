@@ -1,4 +1,5 @@
-import { Text } from 'react-native';
+import { createRef } from 'react';
+import { Text, View } from 'react-native';
 import { render } from '@testing-library/react-native';
 
 // Import the mocks
@@ -63,6 +64,40 @@ describe('TrueSheet Mocks', () => {
       );
       expect(getByText('Background')).toBeDefined();
       expect(getByText('Content')).toBeDefined();
+    });
+
+    it('should pass its props through to the view', () => {
+      const { queryByTestId } = render(
+        <TrueSheet testID="sheet" accessibilityLabel="Sheet" detents={['auto']} style={{ flex: 1 }}>
+          <Text>Content</Text>
+        </TrueSheet>
+      );
+      const sheet = queryByTestId('sheet');
+
+      expect(sheet).not.toBeNull();
+      expect(sheet?.props).toMatchObject({
+        accessibilityLabel: 'Sheet',
+        detents: ['auto'],
+        style: { flex: 1 },
+      });
+    });
+
+    it('should keep element and ref props off the view', () => {
+      const ref = createRef<View>();
+      const { getByTestId } = render(
+        <TrueSheet
+          testID="sheet"
+          header={<Text>Header</Text>}
+          footer={<Text>Footer</Text>}
+          background={<Text>Background</Text>}
+          scrollableRef={ref}
+          transitionRef={ref}
+        >
+          <View ref={ref} />
+        </TrueSheet>
+      );
+
+      expect(Object.keys(getByTestId('sheet').props).sort()).toEqual(['children', 'testID']);
     });
 
     it('should call static present method', async () => {
@@ -204,6 +239,36 @@ describe('TrueSheet Mocks', () => {
       );
       expect(getByText('Background')).toBeDefined();
       expect(getByText('Content')).toBeDefined();
+    });
+
+    it('should pass its props through to the view', () => {
+      const { queryByTestId } = render(
+        <ReanimatedTrueSheet testID="sheet" accessibilityLabel="Sheet" detents={['auto']}>
+          <Text>Content</Text>
+        </ReanimatedTrueSheet>
+      );
+      const sheet = queryByTestId('sheet');
+
+      expect(sheet).not.toBeNull();
+      expect(sheet?.props).toMatchObject({ accessibilityLabel: 'Sheet', detents: ['auto'] });
+    });
+
+    it('should keep element and ref props off the view', () => {
+      const ref = createRef<View>();
+      const { getByTestId } = render(
+        <ReanimatedTrueSheet
+          testID="sheet"
+          header={<Text>Header</Text>}
+          footer={<Text>Footer</Text>}
+          background={<Text>Background</Text>}
+          scrollableRef={ref}
+          transitionRef={ref}
+        >
+          <View ref={ref} />
+        </ReanimatedTrueSheet>
+      );
+
+      expect(Object.keys(getByTestId('sheet').props).sort()).toEqual(['children', 'testID']);
     });
   });
 
