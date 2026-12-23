@@ -155,6 +155,11 @@ export class TrueSheet
   private static readonly mountedInstances = new Set<TrueSheet>();
 
   /**
+   * The `name` last committed. `props.name` already holds the next one while a concurrent render is pending.
+   */
+  private committedName: string | undefined;
+
+  /**
    * Resolver to be called when mount event is received, or with `false` when the present is cancelled
    */
   private presentationResolver: ((mounted: boolean) => void) | null = null;
@@ -275,7 +280,9 @@ export class TrueSheet
 
   private static getInstance(name: string): TrueSheet {
     // An Android relaunch can briefly mount two roots with the same sheet, in either order
-    const instance = [...TrueSheet.mountedInstances].findLast((sheet) => sheet.props.name === name);
+    const instance = [...TrueSheet.mountedInstances].findLast(
+      (sheet) => sheet.committedName === name
+    );
     if (!instance) {
       throw new Error(`TrueSheet: sheet with name "${name}" not found. Check your name prop.`);
     }
@@ -584,11 +591,13 @@ export class TrueSheet
   }
 
   componentDidMount(): void {
+    this.committedName = this.props.name;
     TrueSheet.mountedInstances.add(this);
     this.updateScrollableHandle();
   }
 
   componentDidUpdate(prevProps: TrueSheetProps): void {
+    this.committedName = this.props.name;
     this.updateScrollableHandle();
 
     if (

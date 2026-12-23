@@ -1,5 +1,5 @@
 /* eslint-disable dot-notation -- bracket access reaches TrueSheet's private test hooks with full typing */
-import { createRef, type ReactNode } from 'react';
+import { createRef, startTransition, Suspense, use, type ReactNode } from 'react';
 import {
   BackHandler,
   FlatList,
@@ -675,6 +675,37 @@ describe('TrueSheet', () => {
         await expect(TrueSheet.present('rename-before-test')).rejects.toThrow('not found');
         await expect(TrueSheet.present('rename-after-test')).resolves.toBeUndefined();
       });
+    });
+
+    it('should keep the current name while a rename is suspended', async () => {
+      let resume!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      const Suspender = ({ suspend }: { suspend: boolean }) => {
+        if (suspend) use(pending);
+        return null;
+      };
+      const sheet = createRef<TrueSheet>();
+      const renderSheet = (name: string, suspend: boolean) => (
+        <Suspense fallback={null}>
+          <TrueSheet ref={sheet} name={name} lazy={false} />
+          <Suspender suspend={suspend} />
+        </Suspense>
+      );
+      const { rerender } = render(renderSheet('suspended-before-test', false));
+
+      await act(async () => {
+        startTransition(() => rerender(renderSheet('suspended-after-test', true)));
+      });
+
+      expect(isRegistered('suspended-before-test', sheet.current)).toBe(true);
+      expect(() => TrueSheet['getInstance']('suspended-after-test')).toThrow('not found');
+
+      await act(async () => resume());
+
+      expect(() => TrueSheet['getInstance']('suspended-before-test')).toThrow('not found');
+      expect(isRegistered('suspended-after-test', sheet.current)).toBe(true);
     });
 
     it("should remove the name when the replacement's sheet unmounts too", () => {
