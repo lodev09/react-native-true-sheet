@@ -2,6 +2,27 @@
 
 export const FOOTER_INSET = '--truesheet-footer-inset';
 
+// Set while a list extends below the sheet's body. See drawerStyles.
+const BLEED = '--truesheet-bleed';
+
+export const getVisibleHeight = (scrollable: HTMLElement) =>
+  scrollable.offsetHeight +
+  Math.min(0, Number.parseFloat(getComputedStyle(scrollable).marginBottom) || 0);
+
+// The list that fills the content down to its bottom edge
+function findList(content: HTMLElement | null) {
+  let node = content;
+  while (
+    node &&
+    !(node.firstElementChild && /auto|scroll/.test(getComputedStyle(node).overflowY))
+  ) {
+    node = node.lastElementChild as HTMLElement | null;
+  }
+  if (!node) return null;
+  const bottom = node.getBoundingClientRect().top + getVisibleHeight(node);
+  return Math.abs(bottom - content!.getBoundingClientRect().bottom) < 1 ? node : null;
+}
+
 interface SheetLayoutOptions {
   drawer: HTMLElement;
   layout: HTMLElement;
@@ -14,6 +35,7 @@ interface SheetLayoutOptions {
   footerInsetAdjustment: boolean;
   measureContent: boolean;
   onHeightChange: (height: number) => void;
+  measureHeights: () => void;
 }
 
 // A cloned iframe loads its page again under the same name, so embeds that look
@@ -45,15 +67,18 @@ export function observeSheetLayout({
   footerInsetAdjustment,
   measureContent,
   onHeightChange,
+  measureHeights,
 }: SheetLayoutOptions) {
   let frame = 0;
   let disposed = false;
   let width = -1;
   let height = -1;
   let scroller: HTMLElement | null = null;
+  let list: HTMLElement | null = null;
   let originalPadding = '';
   let insetPadding = '';
   let appliedInset = 0;
+  let contentChanged = true;
   const observed = new Set<Element>();
 
   // This tree has no viewport constraint or injected footer inset. Its resize
@@ -78,6 +103,24 @@ export function observeSheetLayout({
 
   const measure = () => {
     if (!measurement?.isConnected) return;
+    if (width !== layout.clientWidth) {
+      width = layout.clientWidth;
+      measurement.style.width = `${width}px`;
+    }
+    if (contentChanged) {
+      // A virtualized list replaces rows as it scrolls. While both the measured
+      // content and live rows exceed the viewport, the auto detent stays capped.
+      const rows = scroller?.firstElementChild;
+      const capped =
+        rows &&
+        rows.clientHeight >= window.innerHeight &&
+        measurement.offsetHeight >= window.innerHeight;
+      if (!capped) {
+        const content = getContent();
+        if (content) measurement.replaceChildren(cloneForMeasurement(content));
+        contentChanged = false;
+      }
+    }
     const headerHeight = absoluteHeader ? 0 : (getHeader()?.offsetHeight ?? 0);
     const footerHeight =
       !absoluteFooter || (footerInsetAdjustment && scroller) ? (getFooter()?.offsetHeight ?? 0) : 0;
@@ -91,7 +134,7 @@ export function observeSheetLayout({
     let inset = 0;
     const footer = getFooter();
     if (footerInsetAdjustment && scroller && footer) {
-      let bottom = scroller.offsetTop + scroller.offsetHeight;
+      let bottom = scroller.offsetTop + getVisibleHeight(scroller);
       let parent = scroller.offsetParent;
       while (parent instanceof HTMLElement && parent !== layout) {
         bottom += parent.offsetTop;
@@ -109,46 +152,58 @@ export function observeSheetLayout({
     layout.style.setProperty(FOOTER_INSET, `${inset}px`);
   };
 
-  const resizeObserver = new ResizeObserver(() => {
-    if (measurement && width !== layout.clientWidth) {
-      width = layout.clientWidth;
-      measurement.style.width = `${width}px`;
-    }
+  const refresh = () => {
+    // Everything measures 0 on a hidden screen
+    if (!layout.clientWidth) return;
     updateInset();
     measure();
-  });
-  const measurementObserver = new ResizeObserver(measure);
+    measureHeights();
+  };
+
+  const resizeObserver = new ResizeObserver(refresh);
+  const measurementObserver = new ResizeObserver(refresh);
   if (measurement) measurementObserver.observe(measurement);
 
-  const restorePadding = () => {
-    if (scroller && scroller.style.paddingBottom === insetPadding) {
-      scroller.style.paddingBottom = originalPadding;
+  const resetList = () => {
+    list?.removeAttribute('data-truesheet-list');
+    if (list && list.style.paddingBottom === insetPadding) {
+      list.style.paddingBottom = originalPadding;
     }
   };
 
   const sync = () => {
     if (disposed) return;
-    const content = getContent();
     const nextScroller = getScrollable();
     if (nextScroller !== scroller) {
-      restorePadding();
+      contentChanged = true;
+      scroller?.removeAttribute('data-truesheet-scrollable');
       scroller = nextScroller;
+      scroller?.setAttribute('data-truesheet-scrollable', '');
+    }
+    const nextList = scroller ?? findList(getContent());
+    if (nextList !== list) {
+      resetList();
+      list = nextList;
+      list?.setAttribute('data-truesheet-list', '');
       insetPadding = '';
     }
-    if (
-      footerInsetAdjustment &&
-      scroller &&
-      (!insetPadding || scroller.style.paddingBottom !== insetPadding)
-    ) {
-      originalPadding = scroller.style.paddingBottom;
-      const base = getComputedStyle(scroller).paddingBottom;
-      insetPadding = `calc(${base} + var(${FOOTER_INSET}, 0px))`;
-      scroller.style.paddingBottom = insetPadding;
-      insetPadding = scroller.style.paddingBottom;
+    if (list && (!insetPadding || list.style.paddingBottom !== insetPadding)) {
+      originalPadding = list.style.paddingBottom;
+      const base = getComputedStyle(list).paddingBottom;
+      insetPadding = `calc(${base} + var(${FOOTER_INSET}, 0px) + var(${BLEED}, 0px))`;
+      list.style.paddingBottom = insetPadding;
+      insetPadding = list.style.paddingBottom;
     }
 
     const nodes = new Set<Element>([layout]);
-    for (const node of [getHeader(), getFooter(), scroller]) {
+    for (const node of [
+      getHeader(),
+      getFooter(),
+      scroller,
+      measurement && scroller?.firstElementChild,
+      // The sheet caps the content's own height, so only its children show that it changed
+      ...(getContent()?.children ?? []),
+    ]) {
       if (node) nodes.add(node);
     }
     for (const node of observed) {
@@ -164,20 +219,19 @@ export function observeSheetLayout({
       }
     }
 
-    if (measurement && content) {
-      width = layout.clientWidth;
-      measurement.style.width = `${width}px`;
-      measurement.replaceChildren(cloneForMeasurement(content));
-    }
-    updateInset();
-    measure();
+    refresh();
   };
 
   const mutationObserver = new MutationObserver((mutations) => {
     const changed = mutations.some(
       (mutation) => mutation.target !== layout || mutation.type === 'childList'
     );
-    if (!changed || frame) return;
+    if (!changed) return;
+    if (measurement && !contentChanged) {
+      const content = getContent();
+      contentChanged = mutations.some(({ target }) => content?.contains(target));
+    }
+    if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
       sync();
@@ -193,7 +247,7 @@ export function observeSheetLayout({
     subtree: true,
   });
   const footer = getFooter();
-  if (absoluteFooter && footer) {
+  if (footer) {
     mutationObserver.observe(footer, { childList: true, characterData: true, subtree: true });
   }
 
@@ -205,7 +259,8 @@ export function observeSheetLayout({
       mutationObserver.disconnect();
       resizeObserver.disconnect();
       measurementObserver.disconnect();
-      restorePadding();
+      resetList();
+      scroller?.removeAttribute('data-truesheet-scrollable');
       layout.style.removeProperty(FOOTER_INSET);
       measurement?.remove();
     },
