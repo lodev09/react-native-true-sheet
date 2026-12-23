@@ -4,11 +4,15 @@
 
 ### 🐛 Bug fixes
 
+- **iOS**: `onPositionChange` now reports the settled position when `detents` or content size change without moving the sheet. If the change happens during a back swipe, cancelling the swipe also keeps the index accurate on the next drag. ([#1118](https://github.com/lodev09/react-native-true-sheet/pull/1118), [#1128](https://github.com/lodev09/react-native-true-sheet/pull/1128) by [@philiplindberg](https://github.com/philiplindberg) and [@lodev09](https://github.com/lodev09))
+- **iOS**: A `resize()` to a detent the keyboard has already grown the sheet to now fires `onDetentChange` and the settled `onPositionChange`, which never came. ([#1119](https://github.com/lodev09/react-native-true-sheet/pull/1119) by [@philiplindberg](https://github.com/philiplindberg))
 - **Android**: After a task relaunch, such as an in-app update, `TrueSheet.present(name)` and the other named methods now find the new root's sheet even when the old root's sheet mounted last. ([#1123](https://github.com/lodev09/react-native-true-sheet/pull/1123) by [@krisgerhard](https://github.com/krisgerhard) and [@lodev09](https://github.com/lodev09))
+- **Android**: Focusing a Jetpack Compose text field in a scrollable sheet, such as one from `@expo/ui`, no longer scrolls the form to its start and hides the field behind the keyboard. ([#1117](https://github.com/lodev09/react-native-true-sheet/pull/1117) by [@philiplindberg](https://github.com/philiplindberg))
 - **Android**: A sheet that focuses an input as it presents no longer disappears behind the keyboard when it's presented again right after being dismissed with the keyboard open. ([#1127](https://github.com/lodev09/react-native-true-sheet/pull/1127) by [@aledebla03](https://github.com/aledebla03))
 - **Web**: A sheet that opens in the same handler that dismisses the sheet below it, such as `goBack()` followed by `navigate()`, now shows instead of being dismissed with it. ([#1124](https://github.com/lodev09/react-native-true-sheet/pull/1124) by [@lodev09](https://github.com/lodev09))
 - A `navigate` handled by a navigator nested in the base screen, such as a tab press under a non-dimmed sheet, now dismisses the sheets instead of removing them from the navigator at once. ([#1115](https://github.com/lodev09/react-native-true-sheet/pull/1115) by [@sikhunit10](https://github.com/sikhunit10))
 - The sheet navigator now keeps sheets pushed while you swipe another sheet away, including from a `sheetDidDismiss` listener. ([#1125](https://github.com/lodev09/react-native-true-sheet/pull/1125) by [@lodev09](https://github.com/lodev09))
+- The `TrueSheet` and `ReanimatedTrueSheet` Jest mocks now pass their props to the view they render, as the Jest guide says, so tests can find a mocked sheet by `testID` or `accessibilityLabel`. ([#1116](https://github.com/lodev09/react-native-true-sheet/pull/1116) by [@sikhunit10](https://github.com/sikhunit10) and [@lodev09](https://github.com/lodev09))
 
 ### 💡 Others
 

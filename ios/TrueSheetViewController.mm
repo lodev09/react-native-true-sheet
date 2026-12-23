@@ -1315,6 +1315,10 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   [self emitDidDismissEvents];
 }
 
+- (BOOL)hasPendingLayoutChange {
+  return _pendingContentSizeChange || _pendingDetentsChange;
+}
+
 - (void)viewWillLayoutSubviews {
   [super viewWillLayoutSubviews];
 
@@ -1324,10 +1328,8 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   }
 
   // Mid-drag the frame tracks the finger — never settle or learn from it;
-  // pending changes keep their flags and settle on the first post-drag layout.
-  if ((_pendingContentSizeChange || _pendingDetentsChange) && !_isDragging) {
-    _pendingContentSizeChange = NO;
-    _pendingDetentsChange = NO;
+  // pending changes keep their flags and settle once the drag ends.
+  if (self.hasPendingLayoutChange && !_isDragging) {
     [self settleAtDetentIndex:self.currentDetentIndex debug:@"layout"];
   } else {
     // A child on top moves this sheet two ways: an animated collapse/restore
@@ -1626,6 +1628,10 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
  * — never mid-drag or mid-animation, where learning would store a bogus offset.
  */
 - (void)settleAtDetentIndex:(NSInteger)index debug:(NSString *)debug {
+  // Left set, these would settle again on the next drag's first layout, when the sheet has moved
+  _pendingContentSizeChange = NO;
+  _pendingDetentsChange = NO;
+
   // Don't learn while a child sits on top — the deck transform skews the
   // measured frame; the next unobstructed settle learns.
   if (self.presentedViewController == nil) {
@@ -1685,7 +1691,12 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   [self animateInteractiveContainerToTransform:CGAffineTransformIdentity
                                       duration:duration
                           allowUserInteraction:YES
-                                    completion:nil];
+                                    completion:^{
+                                      // Layout skipped the settle while the back swipe owned the position.
+                                      if (self.hasPendingLayoutChange) {
+                                        [self.viewIfLoaded setNeedsLayout];
+                                      }
+                                    }];
 }
 
 - (void)finishInteractiveDismissWithDuration:(NSTimeInterval)duration completion:(void (^)(void))completion {
@@ -1885,6 +1896,8 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   if (@available(iOS 16.0, *)) {
     [self.sheet animateChanges:^{
       self->_pendingContentSizeChange = YES;
+      // A change that leaves the sheet where it is triggers no layout pass to settle in
+      [self.viewIfLoaded setNeedsLayout];
       [self.sheet invalidateDetents];
     }];
   }
@@ -2015,6 +2028,8 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
 - (void)setupSheetDetentsForDetentsChange {
   _pendingDetentsChange = YES;
+  // A change that leaves the sheet where it is triggers no layout pass to settle in
+  [self.viewIfLoaded setNeedsLayout];
   [self setupSheetDetents];
 }
 
@@ -2277,6 +2292,9 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
   _pendingDetentIndex = index;
   _activeDetentIndex = index;
+  // A resize to the height the sheet already has, as when the keyboard has
+  // grown it there, makes UIKit lay nothing out to settle the change in.
+  [self.viewIfLoaded setNeedsLayout];
   [self applyActiveDetent];
 }
 
