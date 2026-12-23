@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { TrueSheet } from '@lodev09/react-native-true-sheet';
 
 import { Button } from '@example/shared/components';
@@ -16,12 +16,22 @@ export default function ReproModalResize() {
   const router = useRouter();
   const sheet = useRef<TrueSheet>(null);
   const scrollable = useRef<ScrollViewInstance>(null);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const [rows, setRows] = useState(2);
+
+  // Closing the modal by hand refocuses this screen, and a pending router.back() would then pop it.
+  useFocusEffect(
+    useCallback(() => {
+      timers.current.forEach((timer) => clearTimeout(timer));
+    }, [])
+  );
 
   const resizeUnder = (modal: '/repro/modal' | '/repro/page-sheet') => {
     router.push(modal);
-    setTimeout(() => setRows((count) => (count === 2 ? 6 : 2)), RESIZE_DELAY);
-    setTimeout(() => router.back(), RESIZE_DELAY + CLOSE_DELAY);
+    timers.current = [
+      setTimeout(() => setRows((count) => (count === 2 ? 6 : 2)), RESIZE_DELAY),
+      setTimeout(() => router.back(), RESIZE_DELAY + CLOSE_DELAY),
+    ];
   };
 
   return (
