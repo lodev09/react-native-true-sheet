@@ -4,6 +4,7 @@
 
 ### 🐛 Bug fixes
 
+- **iOS**: `onPositionChange` now reports the settled position right after a `detents` or content size change that leaves the sheet where it is, instead of a wrong one when it's next dragged. ([#1118](https://github.com/lodev09/react-native-true-sheet/pull/1118) by [@philiplindberg](https://github.com/philiplindberg))
 - **Android**: After a task relaunch, such as an in-app update, `TrueSheet.present(name)` and the other named methods now find the new root's sheet even when the old root's sheet mounted last. ([#1123](https://github.com/lodev09/react-native-true-sheet/pull/1123) by [@krisgerhard](https://github.com/krisgerhard) and [@lodev09](https://github.com/lodev09))
 - **Android**: Focusing a Jetpack Compose text field in a scrollable sheet, such as one from `@expo/ui`, no longer scrolls the form to its start and hides the field behind the keyboard. ([#1117](https://github.com/lodev09/react-native-true-sheet/pull/1117) by [@philiplindberg](https://github.com/philiplindberg))
 - **Web**: A sheet that opens in the same handler that dismisses the sheet below it, such as `goBack()` followed by `navigate()`, now shows instead of being dismissed with it. ([#1124](https://github.com/lodev09/react-native-true-sheet/pull/1124) by [@lodev09](https://github.com/lodev09))
