@@ -1315,6 +1315,10 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   [self emitDidDismissEvents];
 }
 
+- (BOOL)hasPendingLayoutChange {
+  return _pendingContentSizeChange || _pendingDetentsChange;
+}
+
 - (void)viewWillLayoutSubviews {
   [super viewWillLayoutSubviews];
 
@@ -1325,7 +1329,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
   // Mid-drag the frame tracks the finger — never settle or learn from it;
   // pending changes keep their flags and settle once the drag ends.
-  if ((_pendingContentSizeChange || _pendingDetentsChange) && !_isDragging) {
+  if (self.hasPendingLayoutChange && !_isDragging) {
     [self settleAtDetentIndex:self.currentDetentIndex debug:@"layout"];
   } else {
     // A child on top moves this sheet two ways: an animated collapse/restore
@@ -1687,7 +1691,12 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   [self animateInteractiveContainerToTransform:CGAffineTransformIdentity
                                       duration:duration
                           allowUserInteraction:YES
-                                    completion:nil];
+                                    completion:^{
+                                      // Layout skipped the settle while the back swipe owned the position.
+                                      if (self.hasPendingLayoutChange) {
+                                        [self.viewIfLoaded setNeedsLayout];
+                                      }
+                                    }];
 }
 
 - (void)finishInteractiveDismissWithDuration:(NSTimeInterval)duration completion:(void (^)(void))completion {
