@@ -4,10 +4,11 @@ import { PixelRatio } from 'react-native';
 import { TrueSheet } from '../TrueSheet.web';
 import { TrueSheetProvider, useTrueSheet } from '../TrueSheetProvider.web';
 import type { SheetDetent, TrueSheetMethods, TrueSheetStaticMethods } from '../TrueSheet.types';
-import { Drawer } from '../web/vaul';
+import { Drawer } from '../web/drawer';
 import { useIsHydrated } from '../web/hydration';
+import { blurFieldBehind, useKeyboardViewport } from '../web/keyboard';
 
-jest.mock('../web/vaul', () => {
+jest.mock('../web/drawer', () => {
   const React = require('react');
   const Content = React.forwardRef((props: object, ref: unknown) =>
     React.createElement('div', { ...props, ref })
@@ -16,10 +17,26 @@ jest.mock('../web/vaul', () => {
     React.createElement('div', props, children);
   const Portal = ({ children }: { children: React.ReactNode }) =>
     React.createElement('div', null, children);
-  return { Drawer: { Root, Content, Portal, Overlay: Root, Title: Root, Handle: Root } };
+  return {
+    Drawer: {
+      Root,
+      Content,
+      Portal,
+      Overlay: Root,
+      Title: Root,
+      Handle: Root,
+      Body: Content,
+      Footer: Content,
+    },
+  };
 });
 
 jest.mock('../web/hydration', () => ({ useIsHydrated: jest.fn(() => true) }));
+
+jest.mock('../web/keyboard', () => ({
+  useKeyboardViewport: jest.fn(),
+  blurFieldBehind: jest.fn(),
+}));
 
 jest.mock('../web/layout', () => ({
   observeSheetLayout: () => ({ disconnect: jest.fn() }),
@@ -35,6 +52,9 @@ class MockElement {
     return [];
   }
   appendChild() {}
+  querySelectorAll(): unknown[] {
+    return [];
+  }
 }
 
 const backgrounds = [null, '#123456', { color: '#abcdef' }];
@@ -67,9 +87,9 @@ function setup(initialDetentIndex = 0) {
   const result = render(<TrueSheet {...props} />, { createNodeMock: () => new MockElement() });
   const color = () =>
     result.UNSAFE_root.findByProps({ 'aria-hidden': true }).props.style.backgroundColor;
-  const move = (position: number) =>
+  const move = (position: number, lift = 0, activeIndex = initialDetentIndex) =>
     act(() => {
-      result.UNSAFE_getByType(Drawer.Root).props.onPositionChange(position);
+      result.UNSAFE_getByType(Drawer.Root).props.onPositionChange(position, lift, activeIndex);
     });
   return { ...result, props, ref, color, move };
 }
@@ -88,6 +108,105 @@ describe('web detent position', () => {
       expect(onDidPresent.mock.calls[0]![0].nativeEvent.position).toBe(1798 / 3);
     } finally {
       scale.mockRestore();
+    }
+  });
+
+  it('reports a whole index when the drawer rests a fraction of a pixel off its detent', () => {
+    const sheet = setup();
+    const onPositionChange = jest.fn();
+    sheet.rerender(<TrueSheet {...sheet.props} onPositionChange={onPositionChange} />);
+    const info = (position: number) => {
+      sheet.move(position);
+      const { index, detent } = onPositionChange.mock.lastCall![0].nativeEvent;
+      return [index, detent];
+    };
+    expect(info(900.6)).toEqual([0, 0.1]);
+    expect(info(600.6)).toEqual([1, 0.4]);
+    expect(info(599.7)).toEqual([1, 0.4]);
+    expect(info(0.6)).toEqual([2, 1]);
+    expect(info(750)[0]).toBeCloseTo(0.5);
+    expect(info(950)[0]).toBeCloseTo(-0.5);
+  });
+
+  it.each([
+    {
+      name: 'a drag below the lowest detent',
+      detents: [0.5, 1],
+      moves: [
+        [600, 1, 1],
+        [605, 1, 0.975],
+        [800, 1, 0],
+        [1000, 1, -1],
+      ],
+    },
+    {
+      name: 'a resize',
+      detents: [0.25, 0.5, 1],
+      moves: [
+        [600, 2, 2],
+        [600, 0, 2],
+        [675, 0, 1],
+        [750, 0, 0],
+        // It rested at 0, so the detent it left no longer counts
+        [675, 0, 0.5],
+        [600, 1, 1],
+      ],
+    },
+    {
+      name: 'a resize that turns around',
+      detents: [0.25, 0.5, 1],
+      moves: [
+        [750, 0, 0],
+        [675, 2, 1],
+        [675, 0, 1],
+        [750, 0, 0],
+      ],
+    },
+  ])('leaves coincident detents from the active index on $name', ({ detents, moves }) => {
+    const sheet = setup();
+    const onPositionChange = jest.fn();
+    const props = { ...sheet.props, detents, maxContentHeight: 400, onPositionChange };
+    sheet.rerender(<TrueSheet {...props} />);
+    for (const [position, activeIndex, index] of moves) {
+      sheet.move(position!, 0, activeIndex);
+      expect(onPositionChange.mock.lastCall![0].nativeEvent.index).toBeCloseTo(index!);
+    }
+  });
+
+  it('measures detents from a visual viewport panned by the keyboard', () => {
+    // The 0.4 detent keeps its 400 height, so it rests 200 below the panned viewport's top
+    const viewport = { top: 50, height: 600, layoutHeight: 1000 };
+    jest.mocked(useKeyboardViewport).mockReturnValue(viewport);
+    try {
+      const sheet = setup();
+      const onPositionChange = jest.fn();
+      const onDetentChange = jest.fn();
+      sheet.rerender(<TrueSheet {...sheet.props} {...{ onPositionChange, onDetentChange }} />);
+      act(() => jest.runOnlyPendingTimers());
+      fire(() => sheet.ref.current!.resize(1));
+      expect(onDetentChange.mock.lastCall![0].nativeEvent).toMatchObject({
+        index: 1,
+        position: 250,
+      });
+      sheet.move(250);
+      expect(onPositionChange.mock.lastCall![0].nativeEvent).toMatchObject({
+        index: 1,
+        position: 250,
+      });
+      // Still on its way up with the keyboard
+      sheet.move(450, 200);
+      expect(onPositionChange.mock.lastCall![0].nativeEvent).toMatchObject({
+        index: 1,
+        position: 450,
+      });
+      expect(sheet.color()).toBe('#123456');
+      // The background changes at 150, halfway between the detents at 250 and 50
+      sheet.move(160);
+      expect(sheet.color()).toBe('#123456');
+      sheet.move(140);
+      expect(sheet.color()).toBe('#abcdef');
+    } finally {
+      jest.mocked(useKeyboardViewport).mockReset();
     }
   });
 });
@@ -243,6 +362,45 @@ describe('web present and dismiss', () => {
     expect(sheet.UNSAFE_getByType(Drawer.Root).props.open).toBe(true);
   });
 
+  it('clears the exit start when a canceled present reopens in the same batch', async () => {
+    const properties = new Map<string, string>();
+    const overlay = Object.assign(new MockElement(), {
+      style: { opacity: '1' },
+      hasAttribute: () => true,
+    });
+    const wrapper = {
+      previousElementSibling: overlay,
+      style: {
+        setProperty: (name: string, value: string) => properties.set(name, value),
+        removeProperty: (name: string) => properties.delete(name),
+      },
+    };
+    const { getComputedStyle } = global;
+    Object.assign(global, {
+      getComputedStyle: () => ({ transform: 'matrix(1, 0, 0, 1, 0, 500)', opacity: '0' }),
+    });
+    const closest = jest
+      .spyOn(MockElement.prototype, 'closest')
+      .mockReturnValue(wrapper as unknown as null);
+    try {
+      const sheet = setup(-1);
+      await act(async () => {
+        sheet.ref.current!.present(0);
+      });
+      await act(async () => {
+        sheet.ref.current!.dismiss();
+        expect(properties.size).toBe(1);
+        expect(overlay.style.opacity).toBe('0');
+        sheet.ref.current!.present(0);
+      });
+      expect(properties.size).toBe(0);
+      expect(overlay.style.opacity).toBe('1');
+    } finally {
+      closest.mockRestore();
+      Object.assign(global, { getComputedStyle });
+    }
+  });
+
   it('emits willPresent with the reopened detent when the close and reopen batch', async () => {
     const sheet = setup(0);
     const onWillPresent = jest.fn();
@@ -342,6 +500,42 @@ describe('web present and dismiss', () => {
     });
     expect(result.UNSAFE_getByType(Drawer.Root).props.open).toBe(false);
   });
+
+  it('only focuses the top sheet when presentations overlap', () => {
+    const parent = createRef<TrueSheetMethods>();
+    const child = createRef<TrueSheetMethods>();
+    const parentFocus = jest.fn();
+    const childFocus = jest.fn();
+    const { MutationObserver } = global;
+    global.MutationObserver = class {
+      observe() {}
+      disconnect() {}
+    } as unknown as typeof MutationObserver;
+    try {
+      render(
+        <TrueSheetProvider>
+          <TrueSheet ref={parent} onDidFocus={parentFocus} />
+          <TrueSheet ref={child} onDidFocus={childFocus} />
+        </TrueSheetProvider>,
+        {
+          createNodeMock: () =>
+            Object.assign(new MockElement(), {
+              style: { getPropertyValue: () => '0px', transform: '' },
+            }),
+        }
+      );
+      fire(() => parent.current!.present());
+      fire(() => child.current!.present());
+      act(() => jest.runOnlyPendingTimers());
+      expect(parentFocus).not.toHaveBeenCalled();
+      expect(childFocus).toHaveBeenCalledTimes(1);
+      fire(() => child.current!.dismiss());
+      act(() => jest.runOnlyPendingTimers());
+      expect(parentFocus).toHaveBeenCalledTimes(1);
+    } finally {
+      global.MutationObserver = MutationObserver;
+    }
+  });
 });
 
 describe('web detents change', () => {
@@ -383,6 +577,25 @@ describe('web detents change', () => {
 });
 
 describe('web dim', () => {
+  it.each([
+    { index: 0, hides: 0 },
+    { index: 1, hides: 1 },
+  ])('hides the keyboard $hides times when presented at detent $index', ({ index, hides }) => {
+    const sheet = setup(-1);
+    sheet.rerender(<TrueSheet {...sheet.props} dimmedDetentIndex={1} />);
+    jest.mocked(blurFieldBehind).mockClear();
+    fire(() => sheet.ref.current!.present(index));
+    expect(blurFieldBehind).toHaveBeenCalledTimes(hides);
+
+    // Presented by its first render
+    jest.mocked(blurFieldBehind).mockClear();
+    const props = { detents: sheet.props.detents, dimmedDetentIndex: 1, initialDetentIndex: index };
+    const initial = render(<TrueSheet {...props} />, { createNodeMock: () => new MockElement() });
+    act(() => jest.runOnlyPendingTimers());
+    initial.rerender(<TrueSheet {...props} />);
+    expect(blurFieldBehind).toHaveBeenCalledTimes(hides);
+  });
+
   const dimColor = (props: { dimColor?: string; dimOpacity?: number }) =>
     render(<TrueSheet initialDetentIndex={0} {...props} />, {
       createNodeMock: () => new MockElement(),
@@ -495,9 +708,13 @@ describe('web server rendering', () => {
       useEffect(() => mounts(), []);
       return null;
     };
+    // Re-inserting a node without moveBefore resets its scroll offset, the sheet's position
+    const scroller = { scrollTop: 500 };
     const container = Object.assign(new MockElement(), {
       children: [],
-      insertBefore: jest.fn(),
+      insertBefore: jest.fn(() => {
+        scroller.scrollTop = 0;
+      }),
       setAttribute: jest.fn(),
     });
     global.document = {
@@ -509,6 +726,7 @@ describe('web server rendering', () => {
     const createNodeMock = ({ props }: { props: unknown }) => {
       const node = Object.assign(new MockElement(), { appendChild: jest.fn() });
       if ((props as { style?: { display?: string } }).style?.display === 'contents') {
+        node.querySelectorAll = () => [scroller];
         layers.push(node);
       }
       return node;
@@ -528,6 +746,7 @@ describe('web server rendering', () => {
     result.rerender(tree());
     const [layer, placeholder] = layers;
     expect(container.insertBefore).toHaveBeenCalledWith(layer, null);
+    expect(scroller.scrollTop).toBe(500);
     expect(mounts).toHaveBeenCalledTimes(1);
 
     // Back in its placeholder before React removes it

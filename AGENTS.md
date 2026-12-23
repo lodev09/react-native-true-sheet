@@ -14,7 +14,7 @@
 - **Native**: `TrueSheetView` (hidden host) → controller → `ContainerView` → Header/Content/Footer. Codegen (`TrueSheetSpec`) builds the interfaces from `src/fabric/` and `src/specs/`. Shared shadow nodes and state live in `common/cpp/`.
 - **iOS**: `UISheetPresentationController`. tvOS builds stubs only (`ios/tvos/`).
 - **Android**: `CoordinatorLayout` + `BottomSheetBehavior` in the activity window, with a `DimView` behind the sheet.
-- **Web**: `*.web.tsx` files built on a vendored vaul drawer (`src/web/vaul/`).
+- **Web**: `*.web.tsx` files built on CSS scroll snap and Radix Dialog (`src/web/drawer.tsx`, `src/web/scroll.ts`).
 
 Where things live:
 

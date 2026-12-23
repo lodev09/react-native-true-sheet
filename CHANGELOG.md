@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 💡 Others
+
+- **Web**: Touch drags no longer drop frames while the page is busy: the browser now moves the sheet itself. On desktop, the sheet now follows the fingers on a trackpad and snaps when they lift, a mouse wheel moves it between detents, and content scrolls immediately at full height. A mouse now drags the sheet only by its grabber, so text in the sheet can be selected. At the `peek` detent, a relative footer no longer covers the `TrueSheetPeek` content, and the sheet now resizes when content is added or removed above `TrueSheetPeek`. A sheet now keeps its detent when another screen covers it and the user goes back. With the soft keyboard, the sheet now slides up and down with it instead of jumping, Safari no longer scrolls it out of place, and a focused input behind the sheet no longer moves it. Presenting a dimmed sheet now hides the keyboard, like native. Short sheets no longer rush in and out of view, and `onPositionChange` reports `index` -1 once the sheet reaches the bottom edge, like native. The Web guide and the `truesheet-usage` skill now explain why a view that follows the sheet trails it during a touch drag, with a helper to avoid it. ([#1121](https://github.com/lodev09/react-native-true-sheet/pull/1121) by [@lodev09](https://github.com/lodev09))
+
 ## 4.2.3
 
 ### 🐛 Bug fixes
