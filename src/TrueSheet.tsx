@@ -150,12 +150,7 @@ export class TrueSheet
   private isSheetVisible: boolean = true;
 
   /**
-   * Map of sheet names against their instances.
-   */
-  private static readonly instances: { [name: string]: TrueSheet } = {};
-
-  /**
-   * All mounted sheets, named or not.
+   * All mounted sheets, named or not, in mount order.
    */
   private static readonly mountedInstances = new Set<TrueSheet>();
 
@@ -279,7 +274,8 @@ export class TrueSheet
   }
 
   private static getInstance(name: string): TrueSheet {
-    const instance = TrueSheet.instances[name];
+    // An Android relaunch can briefly mount two roots with the same sheet, in either order
+    const instance = [...TrueSheet.mountedInstances].findLast((sheet) => sheet.props.name === name);
     if (!instance) {
       throw new Error(`TrueSheet: sheet with name "${name}" not found. Check your name prop.`);
     }
@@ -354,18 +350,6 @@ export class TrueSheet
   public static async dismissAll(animated: boolean = true): Promise<void> {
     TrueSheet.mountedInstances.forEach((sheet) => sheet.cancelPendingPresent());
     return TrueSheetModule?.dismissAll(animated);
-  }
-
-  private registerInstance(): void {
-    if (this.props.name) {
-      TrueSheet.instances[this.props.name] = this;
-    }
-  }
-
-  private unregisterInstance(name: string | undefined): void {
-    if (name && TrueSheet.instances[name] === this) {
-      delete TrueSheet.instances[name];
-    }
   }
 
   private onDetentChange(event: DetentChangeEvent): void {
@@ -601,15 +585,10 @@ export class TrueSheet
 
   componentDidMount(): void {
     TrueSheet.mountedInstances.add(this);
-    this.registerInstance();
     this.updateScrollableHandle();
   }
 
   componentDidUpdate(prevProps: TrueSheetProps): void {
-    if (prevProps.name !== this.props.name) {
-      this.unregisterInstance(prevProps.name);
-      this.registerInstance();
-    }
     this.updateScrollableHandle();
 
     if (
@@ -642,7 +621,6 @@ export class TrueSheet
   // Unmount intentionally doesn't dismiss a presented sheet. See prepareForRecycle in ios/TrueSheetView.mm.
   componentWillUnmount(): void {
     TrueSheet.mountedInstances.delete(this);
-    this.unregisterInstance(this.props.name);
     this.removeBackHandler();
     // Don't leave a present waiting on the lazy mount hanging
     this.presentationResolver?.(false);
