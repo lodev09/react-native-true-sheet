@@ -47,6 +47,7 @@ import {
   useRegisterSheet,
   useSheetStack,
   type SheetHandle,
+  type StackEntry,
 } from './TrueSheetProvider.web';
 import {
   COLOR_SURFACE_CONTAINER_LOW_DARK,
@@ -251,6 +252,8 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const dimmedFromRef = useRef(0);
   dimmedFromRef.current = dimmed ? Math.min(dimmedDetentIndex, validDetents.length - 1) : Infinity;
   const undoExitStartRef = useRef<(() => void) | null>(null);
+  const getAboveRef = useRef<() => readonly StackEntry[]>(() => []);
+  const dismissingAboveRef = useRef<readonly StackEntry[]>([]);
 
   // Returns null when there's nothing to dismiss. Resolves on didDismiss.
   const dismissSheet = useCallback((): Promise<void> | null => {
@@ -275,6 +278,8 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       }
     }
     settle(resolvePresentRef);
+    // Read now: a sheet that presents before the close commits isn't stacked on this one
+    dismissingAboveRef.current = getAboveRef.current();
     setIsOpen(false);
     // Mirror native: a dismiss before willPresent cancels the present, initialDetentIndex
     // included — nothing shown yet, nothing to animate out
@@ -291,7 +296,6 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const portalContainer = usePortalContainer();
 
   const dismissAboveRef = useRef<(animated?: boolean) => Promise<void>>(async () => {});
-  const dismissDescendantsRef = useRef<() => void>(() => {});
 
   const hideKeyboardBehind = useCallback((index: number) => {
     if (index >= dimmedFromRef.current) blurFieldBehind(drawerContentRef.current);
@@ -707,7 +711,9 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
     if (!present) {
       // Mirror native: dismissing a sheet takes every sheet stacked above it
       // (iOS dismisses from the presenter; Android runs dismissStack first).
-      dismissDescendantsRef.current();
+      for (const entry of [...dismissingAboveRef.current].reverse()) {
+        entry.ref.current?.dismissQuietly();
+      }
       // Mirror native's lazy-mount cancel: dismissed before willPresent, no events
       if (!didEmitWillPresentRef.current) {
         setIsServerRendered(false);
@@ -851,17 +857,11 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   }, [computeDetentInfo]);
 
   dismissAboveRef.current = dismissAbove;
+  getAboveRef.current = getAbove;
   const getSheetsAbove = useCallback(
     () => getAbove().map((entry) => entry.nodeRef.current),
     [getAbove]
   );
-  // Captured per render: by the time the dismiss effect runs, this sheet has
-  // already been popped from the stack, so `dismissAbove` can't find it.
-  dismissDescendantsRef.current = () => {
-    for (let i = descendants.length - 1; i >= 0; i--) {
-      descendants[i]!.ref.current?.dismissQuietly();
-    }
-  };
 
   // Mirror Android: translate this sheet down to match the deepest descendant's
   // top so the whole stack visually aligns. Cascades because every ancestor
