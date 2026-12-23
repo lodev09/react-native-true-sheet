@@ -463,9 +463,13 @@ describe('createTrueSheetRouter', () => {
       expect(nextState?.routes.map((r) => r.name)).toEqual(['Home']);
     });
 
-    it('REMOVE of a popped route keeps a route pushed during the dismiss', () => {
+    it.each([
+      ['pop', TrueSheetActions.pop()],
+      ['swipe', { type: 'WILL_DISMISS', source: 'Details-test' } as const],
+    ])('REMOVE keeps a route pushed during a %s', (_, action) => {
       const state = makeState([makeRoute('Home'), makeRoute('Details')]);
-      const popped = getStateForAction(state, TrueSheetActions.pop())!;
+      const popped = getStateForAction(state, action)!;
+      expect(popped.routes[1]?.closing).toBe(true);
       const pushed = getStateForAction(popped, TrueSheetActions.push('Settings'))!;
       const nextState = getStateForAction(pushed, {
         ...TrueSheetActions.remove(),
@@ -476,10 +480,21 @@ describe('createTrueSheetRouter', () => {
       expect(nextState?.index).toBe(1);
     });
 
+    it('keeps a sheet pushed by a blur listener before WILL_DISMISS', () => {
+      const state = makeState([makeRoute('Home'), makeRoute('Details'), makeRoute('Settings')]);
+      const closing = getStateForAction(state, { type: 'WILL_DISMISS', source: 'Details-test' })!;
+
+      expect(closing.routes[1]?.closing).toBe(true);
+      expect(closing.routes[2]).toBe(state.routes[2]);
+    });
+
     it('REMOVE of a dismissing route keeps a route pushed during the dismiss', () => {
       const state = makeState([makeRoute('Home'), makeRoute('Details'), makeRoute('Settings')]);
       const popped = getStateForAction(state, TrueSheetActions.pop(2))!;
       const pushed = getStateForAction(popped, TrueSheetActions.push('Profile'))!;
+      expect(getStateForAction(pushed, { type: 'WILL_DISMISS', source: 'Settings-test' })).toBe(
+        pushed
+      );
       const afterSettings = getStateForAction(pushed, {
         ...TrueSheetActions.remove(),
         source: 'Settings-test',
