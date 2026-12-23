@@ -2152,8 +2152,8 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
   override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
     eventDispatcher?.let {
-      if (touchDeduper.shouldDispatch(event)) {
-        jsTouchDispatcher.handleTouchEvent(event, it, reactContext)
+      touchDeduper.dispatch(event) { touch ->
+        jsTouchDispatcher.handleTouchEvent(touch, it, reactContext)
       }
       jsPointerDispatcher.handleMotionEvent(event, it, true)
     }
@@ -2168,8 +2168,8 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
     eventDispatcher?.let {
-      if (touchDeduper.shouldDispatch(event)) {
-        jsTouchDispatcher.handleTouchEvent(event, it, reactContext)
+      touchDeduper.dispatch(event) { touch ->
+        jsTouchDispatcher.handleTouchEvent(touch, it, reactContext)
       }
       jsPointerDispatcher.handleMotionEvent(event, it, false)
     }
