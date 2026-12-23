@@ -90,6 +90,18 @@ export const getTrueSheetStateForAction = <State extends SheetState>(
       return getTrueSheetStateForAction(state, TrueSheetActions.pop(1));
     }
 
+    case 'WILL_DISMISS': {
+      const index = state.routes.findIndex(
+        (route) => route.key === action.source && isActiveRoute(route)
+      );
+      if (index <= 0) return state;
+
+      // A sheet above this one may have just been pushed by a sheetWillBlur listener.
+      const routes = state.routes.slice();
+      routes[index] = { ...routes[index]!, closing: true };
+      return { ...state, routes };
+    }
+
     case 'POP': {
       // Only base screen remains - let parent navigator handle it
       if (state.routes.length <= 1) {

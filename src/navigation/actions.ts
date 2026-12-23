@@ -45,6 +45,11 @@ export type TrueSheetActionType =
       target?: string;
     }
   | {
+      type: 'WILL_DISMISS';
+      source: string;
+      target?: string;
+    }
+  | {
       type: 'REMOVE';
       source?: string;
       target?: string;

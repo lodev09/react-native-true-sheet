@@ -12,6 +12,7 @@ const willPresentEvent = {
 
 const renderSheetScreenState = (dismiss = jest.fn(() => Promise.resolve())) => {
   const dispatch = jest.fn();
+  const emit = jest.fn();
   const { result, rerender } = renderHook(
     ({ closing }: { closing: boolean }) =>
       useSheetScreenState({
@@ -19,14 +20,14 @@ const renderSheetScreenState = (dismiss = jest.fn(() => Promise.resolve())) => {
         closing,
         dispatch,
         routeKey: 'sheet-route',
-        emit: jest.fn(),
+        emit,
       }),
     { initialProps: { closing: false } }
   );
 
   result.current.ref.current = { dismiss } as unknown as TrueSheet;
 
-  return { result, rerender, dismiss, dispatch };
+  return { result, rerender, dismiss, dispatch, emit };
 };
 
 describe('useSheetScreenState', () => {
@@ -38,14 +39,16 @@ describe('useSheetScreenState', () => {
     expect(dismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('should not dismiss a sheet that is already dismissing when the route starts closing', () => {
-    const { result, rerender, dismiss } = renderSheetScreenState();
+  it('marks a swipe dismissal before notifying listeners without dismissing again', () => {
+    const { result, rerender, dismiss, dispatch, emit } = renderSheetScreenState();
 
     act(() => {
       result.current.eventHandlers.onWillDismiss();
     });
-    rerender({ closing: true });
+    expect(dispatch).toHaveBeenCalledWith({ type: 'WILL_DISMISS', source: 'sheet-route' });
+    expect(dispatch.mock.invocationCallOrder[0]).toBeLessThan(emit.mock.invocationCallOrder[0]!);
 
+    rerender({ closing: true });
     expect(dismiss).not.toHaveBeenCalled();
   });
 
@@ -105,6 +108,9 @@ describe('useSheetScreenState', () => {
     });
     await act(async () => {
       rerender({ closing: true });
+    });
+    act(() => {
+      result.current.eventHandlers.onWillDismiss();
     });
 
     expect(dispatch).not.toHaveBeenCalled();
