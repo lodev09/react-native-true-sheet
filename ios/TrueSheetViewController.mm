@@ -205,11 +205,13 @@ static char TrueSheetAccessibilityHiddenViewsKey;
   return self.sheetPresentationController;
 }
 
-// YES while a child controller is stacked on top (e.g. a nested sheet) —
-// UIKit's push-back scaling mutates the frame while the sheet is backgrounded.
+// YES while another TrueSheet is stacked on top — UIKit's push-back scaling
+// mutates the frame while the sheet is backgrounded. Only a TrueSheet lays this
+// sheet out again as it dismisses; behind any other controller (e.g. a page sheet
+// modal), a size skipped now would never be reported.
 - (BOOL)isStackedBehindChild {
   UIViewController *presented = self.presentedViewController;
-  return presented != nil && !presented.isBeingDismissed;
+  return [presented isKindOfClass:[TrueSheetViewController class]] && !presented.isBeingDismissed;
 }
 
 - (UIView *)presentedView {

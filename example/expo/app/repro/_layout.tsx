@@ -27,6 +27,7 @@ export default function ReproLayout() {
       <Stack.Screen name="dismiss-stack" options={{ title: 'dismissStack' }} />
       <Stack.Screen name="stack-resume" options={{ title: 'Stack resume' }} />
       <Stack.Screen name="stack-resize" options={{ title: 'Stack resize' }} />
+      <Stack.Screen name="modal-resize" options={{ title: 'Modal resize' }} />
       <Stack.Screen name="stack-keyboard" options={{ title: 'Stack keyboard' }} />
       <Stack.Screen name="footer-accessibility" options={{ title: 'Footer accessibility' }} />
       <Stack.Screen

@@ -1,0 +1,91 @@
+import { useRef, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import { useRouter } from 'expo-router';
+import { TrueSheet } from '@lodev09/react-native-true-sheet';
+
+import { Button } from '@example/shared/components';
+import { DARK, DARK_GRAY, GAP, SPACING } from '@example/shared/utils';
+
+import { ReproScreen } from '../../components/ReproScreen';
+
+// Long enough for the modal to finish presenting over the sheet.
+const RESIZE_DELAY = 1000;
+const CLOSE_DELAY = 100;
+
+export default function ReproModalResize() {
+  const router = useRouter();
+  const sheet = useRef<TrueSheet>(null);
+  const scrollable = useRef<ScrollViewInstance>(null);
+  const [rows, setRows] = useState(2);
+
+  const resizeUnder = (modal: '/repro/modal' | '/repro/page-sheet') => {
+    router.push(modal);
+    setTimeout(() => setRows((count) => (count === 2 ? 6 : 2)), RESIZE_DELAY);
+    setTimeout(() => router.back(), RESIZE_DELAY + CLOSE_DELAY);
+  };
+
+  return (
+    <ReproScreen
+      title="Repro modal resize"
+      description="iOS: open the sheet, then a modal from it. The rows change under the modal, which closes on its own. The footer should sit on the sheet's bottom edge."
+    >
+      <Button testID="present" text="Open sheet" onPress={() => sheet.current?.present()} />
+      <TrueSheet
+        ref={sheet}
+        detents={['auto']}
+        dimmed={false}
+        backgroundColor={DARK}
+        scrollableRef={scrollable}
+        footer={
+          <View style={styles.footer}>
+            <Text style={styles.text}>FOOTER ({rows} rows)</Text>
+          </View>
+        }
+        footerOptions={{ position: 'absolute' }}
+        footerStyle={styles.footerContainer}
+      >
+        <ScrollView ref={scrollable} contentContainerStyle={styles.content}>
+          <Button
+            testID="page-sheet"
+            text="Resize under page sheet"
+            onPress={() => resizeUnder('/repro/page-sheet')}
+          />
+          <Button
+            testID="full-screen"
+            text="Resize under full-screen modal"
+            onPress={() => resizeUnder('/repro/modal')}
+          />
+          {Array.from({ length: rows }, (_, index) => (
+            <View key={index} style={styles.row}>
+              <Text style={styles.text}>Row {index + 1}</Text>
+            </View>
+          ))}
+        </ScrollView>
+      </TrueSheet>
+    </ReproScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: {
+    padding: SPACING,
+    paddingTop: SPACING * 2,
+    gap: GAP,
+  },
+  row: {
+    height: 48,
+    justifyContent: 'center',
+    paddingHorizontal: SPACING,
+    borderRadius: SPACING,
+    backgroundColor: DARK_GRAY,
+  },
+  footerContainer: {
+    backgroundColor: 'crimson',
+  },
+  footer: {
+    padding: SPACING,
+  },
+  text: {
+    color: 'white',
+  },
+});
