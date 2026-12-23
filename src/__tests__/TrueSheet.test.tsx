@@ -1,5 +1,5 @@
 /* eslint-disable dot-notation -- bracket access reaches TrueSheet's private test hooks with full typing */
-import { createRef, type ReactNode } from 'react';
+import { createRef, startTransition, Suspense, use, type ReactNode } from 'react';
 import {
   BackHandler,
   FlatList,
@@ -391,7 +391,7 @@ describe('TrueSheet', () => {
       expect(queryByText('Present Content')).toBeNull();
 
       // Get the sheet instance
-      const sheetRef = TrueSheet['instances']['present-test']!;
+      const sheetRef = TrueSheet['getInstance']('present-test');
       expect(sheetRef).toBeDefined();
 
       // Trigger state change to render native view
@@ -415,7 +415,7 @@ describe('TrueSheet', () => {
       expect(getByText('Dismiss Content')).toBeDefined();
 
       // Get the sheet instance and trigger dismiss
-      const sheetRef = TrueSheet['instances']['dismiss-test']!;
+      const sheetRef = TrueSheet['getInstance']('dismiss-test');
       expect(sheetRef).toBeDefined();
 
       // Simulate dismiss event
@@ -602,7 +602,7 @@ describe('TrueSheet', () => {
       expect(queryByText('Lifecycle Content')).toBeNull();
 
       // Get the sheet instance
-      const sheetRef = TrueSheet['instances']['lifecycle-test']!;
+      const sheetRef = TrueSheet['getInstance']('lifecycle-test');
       expect(sheetRef).toBeDefined();
 
       // Simulate state change that would happen during present()
@@ -618,7 +618,7 @@ describe('TrueSheet', () => {
   describe('Name registry', () => {
     // A failing toBe between two sheets makes Jest diff their fibers and run out of memory
     const isRegistered = (name: string, sheet: TrueSheet | null) =>
-      TrueSheet['instances'][name] === sheet;
+      TrueSheet['getInstance'](name) === sheet;
 
     it("should keep the replacement's name when the old root's sheet unmounts", async () => {
       const replacement = createRef<TrueSheet>();
@@ -630,6 +630,19 @@ describe('TrueSheet', () => {
       expect(isRegistered('replacement-root-test', replacement.current)).toBe(true);
       await act(async () => {
         await expect(TrueSheet.present('replacement-root-test')).resolves.toBeUndefined();
+      });
+    });
+
+    it("should give the name back to the replacement when the old root's sheet mounts last", async () => {
+      const replacement = createRef<TrueSheet>();
+      render(<TrueSheet ref={replacement} name="replacement-first-test" lazy={false} />);
+      const oldRoot = render(<TrueSheet name="replacement-first-test" />);
+
+      oldRoot.unmount();
+
+      expect(isRegistered('replacement-first-test', replacement.current)).toBe(true);
+      await act(async () => {
+        await expect(TrueSheet.present('replacement-first-test')).resolves.toBeUndefined();
       });
     });
 
@@ -656,12 +669,43 @@ describe('TrueSheet', () => {
 
       rerender(<TrueSheet ref={sheet} name="rename-after-test" lazy={false} />);
 
-      expect(TrueSheet['instances']['rename-before-test']).toBeUndefined();
+      expect(() => TrueSheet['getInstance']('rename-before-test')).toThrow('not found');
       expect(isRegistered('rename-after-test', sheet.current)).toBe(true);
       await act(async () => {
         await expect(TrueSheet.present('rename-before-test')).rejects.toThrow('not found');
         await expect(TrueSheet.present('rename-after-test')).resolves.toBeUndefined();
       });
+    });
+
+    it('should keep the current name while a rename is suspended', async () => {
+      let resume!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      const Suspender = ({ suspend }: { suspend: boolean }) => {
+        if (suspend) use(pending);
+        return null;
+      };
+      const sheet = createRef<TrueSheet>();
+      const renderSheet = (name: string, suspend: boolean) => (
+        <Suspense fallback={null}>
+          <TrueSheet ref={sheet} name={name} lazy={false} />
+          <Suspender suspend={suspend} />
+        </Suspense>
+      );
+      const { rerender } = render(renderSheet('suspended-before-test', false));
+
+      await act(async () => {
+        startTransition(() => rerender(renderSheet('suspended-after-test', true)));
+      });
+
+      expect(isRegistered('suspended-before-test', sheet.current)).toBe(true);
+      expect(() => TrueSheet['getInstance']('suspended-after-test')).toThrow('not found');
+
+      await act(async () => resume());
+
+      expect(() => TrueSheet['getInstance']('suspended-before-test')).toThrow('not found');
+      expect(isRegistered('suspended-after-test', sheet.current)).toBe(true);
     });
 
     it("should remove the name when the replacement's sheet unmounts too", () => {
@@ -671,7 +715,7 @@ describe('TrueSheet', () => {
       oldRoot.unmount();
       replacement.unmount();
 
-      expect(TrueSheet['instances']['replacement-unmounts-test']).toBeUndefined();
+      expect(() => TrueSheet['getInstance']('replacement-unmounts-test')).toThrow('not found');
     });
   });
 
@@ -952,7 +996,7 @@ describe('TrueSheet', () => {
         </TrueSheet>
       );
 
-      const sheetRef = TrueSheet['instances']['dismiss-attempt-test']!;
+      const sheetRef = TrueSheet['getInstance']('dismiss-attempt-test');
 
       await act(async () => {
         sheetRef['onDismissAttempt']({} as DismissAttemptEvent);
@@ -974,7 +1018,7 @@ describe('TrueSheet', () => {
         </TrueSheet>
       );
 
-      const sheetRef = TrueSheet['instances']['dismiss-attempt-back-test']!;
+      const sheetRef = TrueSheet['getInstance']('dismiss-attempt-back-test');
       sheetRef['isPresented'] = true;
       sheetRef['isSheetVisible'] = true;
 
@@ -990,7 +1034,7 @@ describe('TrueSheet', () => {
         </TrueSheet>
       );
 
-      const sheetRef = TrueSheet['instances']['dismiss-attempt-propagate-test']!;
+      const sheetRef = TrueSheet['getInstance']('dismiss-attempt-propagate-test');
       sheetRef['isPresented'] = true;
       sheetRef['isSheetVisible'] = true;
 
@@ -1014,7 +1058,7 @@ describe('TrueSheet', () => {
           </TrueSheet>
         );
 
-        const sheetRef = TrueSheet['instances']['back-press-will-dismiss-test']!;
+        const sheetRef = TrueSheet['getInstance']('back-press-will-dismiss-test');
 
         act(() => {
           sheetRef['onDidPresent']({} as DidPresentEvent);
@@ -1043,7 +1087,7 @@ describe('TrueSheet', () => {
         </TrueSheet>
       );
 
-      const sheetRef = TrueSheet['instances']['back-press-view-gone-test']!;
+      const sheetRef = TrueSheet['getInstance']('back-press-view-gone-test');
       sheetRef['isPresented'] = true;
       sheetRef['isSheetVisible'] = true;
 
@@ -1065,7 +1109,7 @@ describe('TrueSheet', () => {
         </TrueSheet>
       );
 
-      const sheetRef = TrueSheet['instances']['will-focus-test']!;
+      const sheetRef = TrueSheet['getInstance']('will-focus-test');
       expect(sheetRef).toBeDefined();
 
       await act(async () => {
@@ -1083,7 +1127,7 @@ describe('TrueSheet', () => {
         </TrueSheet>
       );
 
-      const sheetRef = TrueSheet['instances']['did-focus-test']!;
+      const sheetRef = TrueSheet['getInstance']('did-focus-test');
       expect(sheetRef).toBeDefined();
 
       await act(async () => {
@@ -1101,7 +1145,7 @@ describe('TrueSheet', () => {
         </TrueSheet>
       );
 
-      const sheetRef = TrueSheet['instances']['will-blur-test']!;
+      const sheetRef = TrueSheet['getInstance']('will-blur-test');
       expect(sheetRef).toBeDefined();
 
       await act(async () => {
@@ -1119,7 +1163,7 @@ describe('TrueSheet', () => {
         </TrueSheet>
       );
 
-      const sheetRef = TrueSheet['instances']['did-blur-test']!;
+      const sheetRef = TrueSheet['getInstance']('did-blur-test');
       expect(sheetRef).toBeDefined();
 
       await act(async () => {
