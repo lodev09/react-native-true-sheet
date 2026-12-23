@@ -32,7 +32,7 @@ interface DrawerProps {
   onDrag: () => void;
   onRelease: () => void;
   // `lift` is the part of the position that's only the keyboard moving the sheet
-  onPositionChange: (position: number, lift: number) => void;
+  onPositionChange: (position: number, lift: number, activeIndex: number) => void;
   draggable: boolean;
   dismissible: boolean;
   dismissThreshold: DismissThreshold;
@@ -229,7 +229,7 @@ const Content = forwardRef<HTMLDivElement, ContentProps>(({ children, style }, r
           data-truesheet-detached={gap > 0 ? '' : undefined}
           ref={setScroller}
           data-truesheet-fixed={scrollable ? undefined : ''}
-          // Around the sheet while it moves, and over its shadow at rest
+          // On Mobile Safari, around the sheet while it moves and over its shadow at rest
           onClick={(e) => {
             if (e.target === e.currentTarget) pressDim(state);
           }}

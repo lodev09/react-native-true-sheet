@@ -70,11 +70,11 @@ import { getDOMElement } from './web/dom';
 import { useIsHydrated } from './web/hydration';
 import { TrueSheetBackground } from './TrueSheetBackground';
 import { getDetentBackgroundIndex, normalizeDetentBackground } from './detentBackgrounds';
-import { blurFocusedField, useKeyboardViewport } from './web/keyboard';
+import { blurFieldBehind, useKeyboardViewport } from './web/keyboard';
 import { observeSheetLayout } from './web/layout';
 import { resolveScrollable } from './scrollable';
 import { Drawer } from './web/drawer';
-import { getDetentGeometry, interpolateDetent } from './web/detents';
+import { coincides, getDetentGeometry, interpolateDetent } from './web/detents';
 
 // Resolves the user's `scrollableRef` to its scrollable DOM element. The
 // node's first child is the content container.
@@ -293,6 +293,13 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const dismissAboveRef = useRef<(animated?: boolean) => Promise<void>>(async () => {});
   const dismissDescendantsRef = useRef<() => void>(() => {});
 
+  const hideKeyboardBehind = useCallback((index: number) => {
+    if (index >= dimmedFromRef.current) blurFieldBehind(drawerContentRef.current);
+  }, []);
+  // A sheet presented by its first render skips `presentSheet`
+  const [firstIndex] = useState(shouldAutoPresent ? initialDetentIndex : -1);
+  useEffect(() => hideKeyboardBehind(firstIndex), [firstIndex, hideKeyboardBehind]);
+
   const presentSheet = useCallback(async (index: number) => {
     const detent = validDetentsRef.current[index];
     if (detent === undefined) {
@@ -304,7 +311,7 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
       console.warn(ALREADY_PRESENTED_WARNING);
       return;
     }
-    if (index >= dimmedFromRef.current) blurFocusedField();
+    hideKeyboardBehind(index);
     // Batched with a canceled present's close, it keeps the same elements mounted
     undoExitStartRef.current?.();
     undoExitStartRef.current = null;
@@ -630,11 +637,20 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   const sizedLayoutRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
 
+  // The active detents since the sheet last rested, latest first
+  const visitedRef = useRef<number[]>([]);
+
   const handlePositionChange = useCallback(
-    (position: number, lift: number) => {
+    (position: number, lift: number, activeIndex: number) => {
       const geometry = computeDetentGeometry();
       const sheetTop = position - geometry.wrapperTop - lift;
-      const { index, detent } = interpolateDetent(geometry, sheetTop);
+      const visited = visitedRef.current;
+      if (coincides(geometry.positions[activeIndex], sheetTop)) {
+        visitedRef.current = [activeIndex];
+      } else if (visited[0] !== activeIndex) {
+        visitedRef.current = [activeIndex, ...visited];
+      }
+      const { index, detent } = interpolateDetent(geometry, sheetTop, visitedRef.current);
       if (isOpenRef.current && !isPresentingRef.current) {
         const { effectiveH, positions } = geometry;
         setDisplayedBackgroundIndex((current) =>

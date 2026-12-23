@@ -80,6 +80,7 @@ export function useSheetScroll(
     let idleTimer = 0;
     let wheelTimer = 0;
     let position = NaN;
+    let positionIndex = -1;
     let reveal = 0;
     let slides: Animation[] = [];
     // The sheet's bottom edge and its footer's, measured from its top
@@ -148,9 +149,11 @@ export function useSheetScroll(
       else ground = getGround();
       const scrollerTop = resting ? scroller.getBoundingClientRect().top : 0;
 
-      if (top !== position) {
+      // Detents can coincide, so the index can change alone
+      if (top !== position || props.index !== positionIndex) {
         position = top;
-        onPositionChange(top, lift);
+        positionIndex = props.index;
+        onPositionChange(top, lift, props.index);
       }
       if (!isOpen) return;
 
@@ -177,11 +180,13 @@ export function useSheetScroll(
       const moving = slides.length > 0 || offset !== points[props.index];
       scroller.toggleAttribute('data-truesheet-moving', moving);
       // Mobile Safari only pans from a scroller that accepts touches itself. At rest, clip its hit
-      // area to the sheet so the page behind stays interactive. Keep a clip while it moves too:
-      // adding or removing one on touch makes Safari pan the sheet instead of the list inside.
+      // area to the sheet and its shadow so the page behind stays interactive. Keep a clip while it
+      // moves too: adding or removing one on touch makes Safari pan the sheet instead of the list
+      // inside.
       const clipTop = resting ? `calc(${top - scrollerTop}px - var(--sheet-shadow))` : '0px';
       const clipSide = raised ? 'var(--sheet-shadow)' : '0px';
-      const clipBottom = raised ? 'var(--sheet-gap)' : '0px';
+      const shadowBottom = resting ? 'calc(var(--sheet-gap) - var(--sheet-shadow))' : '0px';
+      const clipBottom = raised ? 'var(--sheet-gap)' : shadowBottom;
       scroller.style.clipPath = `inset(${clipTop} ${clipSide} ${clipBottom} round 0 0 var(--sheet-radius) var(--sheet-radius))`;
 
       const overlay = props.overlay.current;
@@ -361,6 +366,16 @@ export function useSheetScroll(
       }
     };
 
+    const trackDrag = (start: number, time: number) => {
+      const { onDrag, dismissThreshold } = current.current.state;
+      const hold = dismissThreshold === 'short' ? ATTEMPT_DISTANCE : HOLD_DISTANCE;
+      if (Math.abs(scroller.scrollTop - start) >= hold) deliberate = true;
+      dragging = true;
+      trackMotion(time);
+      if (touch) aimTouch(motion.velocity);
+      onDrag();
+    };
+
     const settle = (scrollEnd?: Event) => {
       window.clearTimeout(idleTimer);
       const {
@@ -403,7 +418,7 @@ export function useSheetScroll(
 
     const onScroll = (event: Event) => {
       const {
-        state: { open: isOpen, draggable, index: active, onDrag, onDismiss, dismissThreshold },
+        state: { open: isOpen, draggable, index: active, onDismiss },
         geometry: { points, origin },
       } = current.current;
       if (!isOpen) {
@@ -421,17 +436,8 @@ export function useSheetScroll(
       }
       if (!moved && !isBusy()) return;
       scrolling = true;
-      const drag = touch ?? mouse;
-      if (drag) {
-        const hold = dismissThreshold === 'short' ? ATTEMPT_DISTANCE : HOLD_DISTANCE;
-        if (Math.abs(scroller.scrollTop - drag.offset) >= hold) deliberate = true;
-        dragging = true;
-        trackMotion(event.timeStamp);
-        if (touch) aimTouch(motion.velocity);
-        onDrag();
-      } else if (wheeled) {
-        aimWheel(scroller.scrollTop + origin < reveal);
-      }
+      if (touch) trackDrag(touch.offset, event.timeStamp);
+      else if (wheeled) aimWheel(scroller.scrollTop + origin < reveal);
       if (!mouse) scheduleSettle();
       update();
       const exits = scroller.getAttribute('data-truesheet-snapping') === 'exit';
@@ -501,8 +507,11 @@ export function useSheetScroll(
         mouse.offset = scroller.scrollTop;
       }
       mouse.last = y;
+      const offset = scroller.scrollTop;
       scroller.scrollTop = mouse.offset + mouse.y - y;
       if (starts) startMotion(event.timeStamp);
+      // Not on scroll, which can come after the release
+      if (scroller.scrollTop !== offset) trackDrag(mouse.offset, event.timeStamp);
     };
     const endMouse = (event: PointerEvent) => {
       scroller.removeAttribute('data-truesheet-selecting');

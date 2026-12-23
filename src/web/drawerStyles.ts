@@ -46,6 +46,18 @@ export const drawerStyles = /* css */ `
   scroll-snap-type: none;
 }
 
+/* Clicks around the sheet reach the page. Mobile Safari only pans from a scroller that accepts
+   touches itself, so there the scroller's clip lets them through at rest. */
+@supports not (-webkit-touch-callout: none) {
+  [data-truesheet-scroll] {
+    pointer-events: none;
+  }
+
+  [data-truesheet-drawer] {
+    pointer-events: auto;
+  }
+}
+
 [data-truesheet-snap] {
   position: absolute;
   width: 1px;

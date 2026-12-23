@@ -141,8 +141,9 @@ export function useKeyboardViewport(
 }
 
 /** Hides the keyboard of a field behind a sheet that dims it, like native. */
-export function blurFocusedField() {
-  if (typeof document !== 'undefined') getFocusedField()?.blur();
+export function blurFieldBehind(sheet: HTMLElement | null) {
+  const field = typeof document === 'undefined' ? null : getFocusedField();
+  if (!sheet?.contains(field)) field?.blur();
 }
 
 /**

@@ -3,7 +3,12 @@ import { PixelRatio } from 'react-native';
 import { Drawer, type DrawerState } from '../web/drawer';
 import { closestIndex, getDetentGeometry, interpolateDetent, nextIndex } from '../web/detents';
 import { useIsHydrated } from '../web/hydration';
-import { getVisibleSlide, revealFocusedElement, useKeyboardViewport } from '../web/keyboard';
+import {
+  blurFieldBehind,
+  getVisibleSlide,
+  revealFocusedElement,
+  useKeyboardViewport,
+} from '../web/keyboard';
 import { useSheetScroll } from '../web/scroll';
 
 jest.mock('../web/hydration', () => ({ useIsHydrated: jest.fn(() => true) }));
@@ -142,6 +147,18 @@ describe('web keyboard viewport', () => {
     expect(result.current).toMatchObject({ height: 500 });
   });
 
+  it('hides the keyboard of a field behind the sheet, not in it', () => {
+    const { document, field } = setup();
+    const sheet = { contains: (node: unknown) => node === field } as unknown as HTMLElement;
+    document.activeElement = field;
+    blurFieldBehind(sheet);
+    expect(field.blur).not.toHaveBeenCalled();
+    const behind = new Field(false);
+    document.activeElement = behind;
+    blurFieldBehind(sheet);
+    expect(behind.blur).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     { name: 'a tap', ios: true, focuses: 1 },
     { name: 'a tap outside the sheet', ios: true, inSheet: false, focuses: 0 },
@@ -185,6 +202,17 @@ describe('web detent geometry', () => {
     expect(nextIndex([300, 600, 600, 1000], 2, -1)).toBe(0);
     expect(nextIndex([300, 600], 1, 1)).toBe(1);
     expect(nextIndex([600, 300, 1000], 1, 1)).toBe(0);
+  });
+
+  it('counts the latest visited of coincident detents, at rest and in between', () => {
+    const geometry = getDetentGeometry([0.25, 0.5, 1], 800, { ...options, maxContentHeight: 400 });
+    expect(geometry.positions).toEqual([600, 400, 400]);
+    const index = (position: number, ...visited: number[]) =>
+      interpolateDetent(geometry, position, visited).index;
+    expect([index(400), index(400, 0), index(400, 1), index(400, 2)]).toEqual([1, 1, 1, 2]);
+    expect([index(500, 0), index(500, 2), index(500, 0, 2)]).toEqual([0.5, 1, 1]);
+    expect([index(400, 1, 2), index(400, 0, 2, 1)]).toEqual([1, 2]);
+    expect(index(600, 2)).toBe(0);
   });
 
   it('runs to -1 between the lowest detent and the bottom edge, like native', () => {
@@ -654,7 +682,7 @@ describe('web scroll snapping', () => {
     keyboardSlide.y = 100;
     drawer.getBoundingClientRect.mockReturnValue({ top: 400 });
     frame();
-    expect(state.onPositionChange).toHaveBeenLastCalledWith(400, 100);
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(400, 100, 0);
     expect(overlay.style.opacity).toBe(opacity);
 
     // It turns around where it is, with the part under the keyboard still covered
@@ -698,7 +726,7 @@ describe('web scroll snapping', () => {
     fire('touchstart');
     scrollTo(450);
     expect(state.onDrag).toHaveBeenCalledTimes(1);
-    expect(state.onPositionChange).toHaveBeenLastCalledWith(550, 0);
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(550, 0, 0);
     expect(overlay.style.opacity).toBe('0.5');
     expect(body.style.height).toBe('450px');
     lift(300);
@@ -793,7 +821,8 @@ describe('web scroll snapping', () => {
   it('clips the hit area to the sheet only at rest', () => {
     const { scroller, fire, lift, idle } = setup();
     act(() => jest.advanceTimersByTime(32));
-    const atRest = 'inset(calc(700px - var(--sheet-shadow)) 0px 0px';
+    const atRest =
+      'inset(calc(700px - var(--sheet-shadow)) 0px calc(var(--sheet-gap) - var(--sheet-shadow))';
     expect(scroller.style.clipPath).toContain(atRest);
     fire('touchstart');
     expect(scroller.style.clipPath).toContain('inset(0px 0px 0px');
@@ -901,7 +930,7 @@ describe('web scroll snapping', () => {
     slide.y = 400;
     act(() => jest.advanceTimersByTime(16));
     expect(body.style.height).toBe('600px');
-    expect(state.onPositionChange).toHaveBeenLastCalledWith(400, 0);
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(400, 0, 2);
     fire('scroll');
     fire('scrollend');
     expect(drawer.animate).toHaveBeenCalledTimes(1);
@@ -983,6 +1012,15 @@ describe('web scroll snapping', () => {
     expect(scroller.getAttribute('data-truesheet-snapping')).toBeUndefined();
   });
 
+  it('dismisses with a mouse release that comes before its scroll event', () => {
+    const { state, fire } = setup();
+    fire('pointerdown', 0, { ...mouseDown, clientY: 700 });
+    fire('pointermove', 500, { ...mouseMove, clientY: 900 });
+    fire('pointerup', 900, { clientY: 900 });
+    expect(state.onDrag).toHaveBeenCalledTimes(1);
+    expect(state.onDismiss).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     { time: 40, flick: true },
     { time: 300, flick: false },
@@ -1015,7 +1053,7 @@ describe('web scroll snapping', () => {
     const { scroller, drawer, state, fire, scrollTo, wheel, idle } = setup();
     expect(wheel(20)).not.toHaveBeenCalled();
     scrollTo(450);
-    expect(state.onPositionChange).toHaveBeenLastCalledWith(550, 0);
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(550, 0, 0);
     // The fingers rest on the trackpad
     fire('scrollend');
     idle();
@@ -1251,7 +1289,15 @@ describe('web scroll snapping', () => {
     const { drawer, state, rerender } = setup();
     drawer.getBoundingClientRect.mockReturnValue({ top: 200 });
     rerender({ ...state, keyboardViewport: { height: 500, top: 0, layoutHeight: 1000 } });
-    expect(state.onPositionChange).toHaveBeenLastCalledWith(200, 0);
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(200, 0, 0);
+  });
+
+  it('emits the new index when a resize goes to a coincident detent', () => {
+    const { state, rerender } = setup({ ...drawerState(), contentHeight: 600 });
+    act(() => jest.advanceTimersByTime(16));
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(400, 0, 0);
+    rerender({ ...state, index: 1 });
+    expect(state.onPositionChange).toHaveBeenLastCalledWith(400, 0, 1);
   });
 
   it('rests on the exact detent when the browser rounds the scroll offset', () => {

@@ -37,27 +37,33 @@ export function getDetentGeometry(
   return { windowH, effectiveH, ceiling, positions, values };
 }
 
+// Browsers round `innerHeight`, so the drawer can rest a fraction of a pixel off its detent.
+export const coincides = (a = NaN, b = NaN) => Math.abs(a - b) < 1;
+
 // Mirror Android: interpolate fractional index and detent from the drawer's
 // top-Y so continuous position updates (drag, animation) carry smooth values
-// between detent boundaries.
+// between detent boundaries. Of the detents that coincide at the height ceiling, the
+// latest in `visited` counts.
 export function interpolateDetent(
   { windowH, positions, values }: ReturnType<typeof getDetentGeometry>,
-  position: number
+  position: number,
+  visited: number[] = []
 ): { index: number; detent: number } {
   const count = positions.length;
   if (count === 0) return { index: -1, detent: 0 };
 
-  // Absorb subpixel drift so a sheet at rest reports its exact detent. Browsers round
-  // `innerHeight`, so the drawer can rest a fraction of a pixel off its detent.
-  const resting = positions.findIndex((pos) => Math.abs(pos - position) < 1);
-  if (resting >= 0) return { index: resting, detent: values[resting]! };
+  const toIndex = (i: number) => visited.find((v) => coincides(positions[v], positions[i])) ?? i;
+  // Absorb subpixel drift so a sheet at rest reports its exact detent
+  const resting = positions.findIndex((pos) => coincides(pos, position));
+  if (resting >= 0) return { index: toIndex(resting), detent: values[resting]! };
 
   const firstPos = positions[0]!;
   const lastPos = positions[count - 1]!;
 
   if (position > firstPos) {
     const progress = Math.min(1, (position - firstPos) / Math.max(1, windowH - firstPos));
-    return { index: -progress, detent: values[0]! * (1 - progress) };
+    const lowest = toIndex(0);
+    return { index: lowest - progress * (lowest + 1), detent: values[0]! * (1 - progress) };
   }
 
   if (count === 1) return { index: 0, detent: values[0]! };
@@ -74,7 +80,7 @@ export function interpolateDetent(
       const progress = range > 0 ? (pos - clamped) / range : 0;
       const clampedProgress = Math.max(0, Math.min(1, progress));
       return {
-        index: i + clampedProgress,
+        index: toIndex(i) + clampedProgress * (toIndex(i + 1) - toIndex(i)),
         detent: values[i]! + clampedProgress * (values[i + 1]! - values[i]!),
       };
     }
