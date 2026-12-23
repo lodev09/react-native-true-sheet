@@ -1,11 +1,18 @@
-import { Platform, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
+import {
+  Platform,
+  StyleSheet,
+  TextInput,
+  View,
+  type TextInputProps,
+  type TextInputInstance,
+} from 'react-native';
 
 import { LIGHT_GRAY, INPUT_HEIGHT, SPACING } from '../utils';
 import { forwardRef } from 'react';
 
 const MULTILINE_HEIGHT = 100;
 
-export const Input = forwardRef<TextInput, TextInputProps>((props, ref) => {
+export const Input = forwardRef<TextInputInstance, TextInputProps>((props, ref) => {
   const { multiline, style, ...rest } = props;
 
   return (

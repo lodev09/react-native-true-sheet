@@ -1,15 +1,15 @@
 import { createContext, type RefObject, useContext, useLayoutEffect, useRef } from 'react';
-import { type LayoutChangeEvent, View, type ViewProps } from 'react-native';
+import { type HostInstance, type LayoutChangeEvent, View, type ViewProps } from 'react-native';
 
 /**
  * Registers a peek with the owning TrueSheet so it can measure the peek live.
  * @internal
  */
 export interface TrueSheetPeekContextValue {
-  contentRef: RefObject<View | null>;
-  attachPeek: (view: View) => void;
-  detachPeek: (view: View) => void;
-  measurePeek: (view: View) => void;
+  contentRef: RefObject<HostInstance | null>;
+  attachPeek: (view: HostInstance) => void;
+  detachPeek: (view: HostInstance) => void;
+  measurePeek: (view: HostInstance) => void;
 }
 
 export const TrueSheetPeekContext = createContext<TrueSheetPeekContextValue | null>(null);
@@ -47,7 +47,7 @@ export const measurePeekContentHeight = (
  */
 export const TrueSheetPeek = ({ onLayout, ...rest }: ViewProps) => {
   const context = useContext(TrueSheetPeekContext);
-  const viewRef = useRef<View>(null);
+  const viewRef = useRef<HostInstance>(null);
 
   // Attach by instance rather than sharing a ref — during a screen swap the
   // incoming peek mounts before the outgoing one unmounts, and a shared ref

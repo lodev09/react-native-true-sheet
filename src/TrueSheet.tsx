@@ -103,7 +103,7 @@ const stopResponderNegotiation = (event: GestureResponderEvent) => {
 // unmount) or a handle with no native view. Treat it as no view instead of crashing.
 const findHandle = (node: unknown, warning: string): number | null => {
   try {
-    return findNodeHandle(node as Parameters<typeof findNodeHandle>[0]);
+    return findNodeHandle(node as Parameters<typeof findNodeHandle>[0]) ?? null;
   } catch (error) {
     if (__DEV__) {
       console.warn(warning, error);

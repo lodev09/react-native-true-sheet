@@ -5,7 +5,7 @@ import {
   FlatList,
   Platform,
   processColor,
-  ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   View,
@@ -942,7 +942,7 @@ describe('TrueSheet', () => {
     });
 
     it('resolves real ScrollView and FlatList refs to their scroll view tags', () => {
-      const scrollViewRef = createRef<ScrollView>();
+      const scrollViewRef = createRef<ScrollViewInstance>();
       const flatListRef = createRef<FlatList>();
       const scrollViewHandle = handleOf(scrollViewRef, <RealScrollView ref={scrollViewRef} />);
       const flatListHandle = handleOf(

@@ -13,7 +13,13 @@ import {
   type RefObject,
 } from 'react';
 import type { DimensionValue } from 'react-native';
-import { StyleSheet, useColorScheme, useWindowDimensions, View } from 'react-native';
+import {
+  type HostInstance,
+  StyleSheet,
+  useColorScheme,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
 import type {
   DetentChangeEvent,
@@ -404,14 +410,14 @@ const TrueSheetComponent = forwardRef<TrueSheetMethods, TrueSheetProps>((props, 
   // state above comes from RN-web
   // `onLayout`, which dispatches a frame after mount: too late for the first
   // willPresent.
-  const headerElRef = useRef<View>(null);
-  const footerElRef = useRef<View>(null);
+  const headerElRef = useRef<HostInstance>(null);
+  const footerElRef = useRef<HostInstance>(null);
 
   // Distance from the content top to the bottom of a `TrueSheetPeek` rendered
   // within the content — measured by the peek against `contentRef`.
   const [peekContentHeight, setPeekContentHeight] = useState(0);
-  const contentRef = useRef<View>(null);
-  const peekElRef = useRef<View | null>(null);
+  const contentRef = useRef<HostInstance>(null);
+  const peekElRef = useRef<HostInstance | null>(null);
 
   const measureHeights = useCallback(() => {
     const contentEl = getDOMElement(contentRef.current);

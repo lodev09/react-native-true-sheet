@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import type { TrueSheetProps } from '@lodev09/react-native-true-sheet';
 
 import { Button } from '../components/Button';
@@ -22,7 +22,7 @@ export const ScrollableSheetContent = ({
 }: ScrollableSheetContentProps) => {
   return (
     <ScrollView
-      ref={scrollableRef as RefObject<ScrollView | null>}
+      ref={scrollableRef as RefObject<ScrollViewInstance | null>}
       contentContainerStyle={styles.content}
       keyboardDismissMode="on-drag"
     >

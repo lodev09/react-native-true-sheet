@@ -75,7 +75,6 @@
   "scripts": {
     "bare": "yarn workspace @example/bare",
     "expo": "yarn workspace @example/expo",
-    "expo-57": "yarn workspace @example/expo-57",
     "docs": "yarn workspace docs",
     "test": "jest",
     "typecheck": "tsc",
@@ -119,17 +118,17 @@
     "@evilmartians/lefthook": "^2.0.4",
     "@radix-ui/react-dialog": "^1.1.1",
     "@radix-ui/react-presence": "^1",
-    "@react-native/babel-preset": "^0.86.0",
-    "@react-native/eslint-config": "^0.86.0",
-    "@react-native/jest-preset": "^0.86.0",
+    "@react-native/babel-preset": "^0.88.2",
+    "@react-native/eslint-config": "^0.88.2",
+    "@react-native/jest-preset": "^0.88.2",
     "@react-navigation/core": "^7.21.12",
     "@react-navigation/native": "^7.3.16",
     "@release-it/conventional-changelog": "^11.0.0",
     "@testing-library/react-native": "^13.3.3",
     "@types/babel__core": "^7",
     "@types/jest": "^29.5.14",
-    "@types/react": "~19.2.14",
-    "@types/react-dom": "~19.2.0",
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.3.0",
     "commitlint": "^19.8.1",
     "del-cli": "^6.0.0",
     "eslint": "^9.35.0",
@@ -138,20 +137,19 @@
     "expo-router": "~57.0.21",
     "jest": "^29.7.0",
     "prettier": "^3.0.3",
-    "react": "19.2.3",
-    "react-native": "0.86.0",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
     "react-native-builder-bob": "^0.41.0",
-    "react-native-reanimated": "4.5.1",
-    "react-native-worklets": "0.10.1",
-    "react-test-renderer": "19.2.3",
+    "react-native-reanimated": "4.7.1",
+    "react-native-worklets": "0.13.3",
+    "react-test-renderer": "19.3.0",
     "release-it": "^20.0.1",
     "standard-navigation": "^0.0.9",
     "turbo": "^2.5.6",
     "typescript": "~6.0.3"
   },
   "resolutions": {
-    "@types/react": "~19.2.14",
-    "react-native-screens@npm:^4.26.0": "patch:react-native-screens@npm%3A4.26.2#~/.yarn/patches/react-native-screens-npm-4.26.2.patch"
+    "react-native-screens": "patch:react-native-screens@npm%3A4.31.0#~/.yarn/patches/react-native-screens-npm-4.31.0.patch"
   },
   "peerDependencies": {
     "@radix-ui/react-dialog": ">=1",
@@ -194,7 +192,6 @@
   "workspaces": [
     "example/bare",
     "example/expo",
-    "example/expo-57",
     "example/shared",
     "docs"
   ],
@@ -210,7 +207,6 @@
     "modulePathIgnorePatterns": [
       "<rootDir>/example/bare/node_modules",
       "<rootDir>/example/expo/node_modules",
-      "<rootDir>/example/expo-57/node_modules",
       "<rootDir>/example/shared/node_modules",
       "<rootDir>/lib/",
       "<rootDir>/docs/node_modules",

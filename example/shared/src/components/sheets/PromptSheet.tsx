@@ -1,5 +1,12 @@
 import { forwardRef, useRef, type Ref, useImperativeHandle, useState } from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, TextInput } from 'react-native';
+import {
+  Alert,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  type ScrollViewInstance,
+  type TextInputInstance,
+} from 'react-native';
 import { TrueSheet, type TrueSheetProps } from '@lodev09/react-native-true-sheet';
 
 import { DARK, GAP, HAS_SCROLL_EDGE_EFFECTS, SPACING } from '../../utils';
@@ -11,18 +18,18 @@ interface PromptSheetProps extends TrueSheetProps {}
 
 export const PromptSheet = forwardRef((props: PromptSheetProps, ref: Ref<TrueSheet>) => {
   const sheetRef = useRef<TrueSheet>(null);
-  const scrollViewRef = useRef<ScrollView>(null);
-  const input1Ref = useRef<TextInput>(null);
-  const input2Ref = useRef<TextInput>(null);
-  const input3Ref = useRef<TextInput>(null);
-  const input4Ref = useRef<TextInput>(null);
-  const input5Ref = useRef<TextInput>(null);
-  const input6Ref = useRef<TextInput>(null);
-  const input7Ref = useRef<TextInput>(null);
-  const input8Ref = useRef<TextInput>(null);
-  const input9Ref = useRef<TextInput>(null);
-  const input10Ref = useRef<TextInput>(null);
-  const textAreaRef = useRef<TextInput>(null);
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
+  const input1Ref = useRef<TextInputInstance>(null);
+  const input2Ref = useRef<TextInputInstance>(null);
+  const input3Ref = useRef<TextInputInstance>(null);
+  const input4Ref = useRef<TextInputInstance>(null);
+  const input5Ref = useRef<TextInputInstance>(null);
+  const input6Ref = useRef<TextInputInstance>(null);
+  const input7Ref = useRef<TextInputInstance>(null);
+  const input8Ref = useRef<TextInputInstance>(null);
+  const input9Ref = useRef<TextInputInstance>(null);
+  const input10Ref = useRef<TextInputInstance>(null);
+  const textAreaRef = useRef<TextInputInstance>(null);
 
   // Unsaved changes lock the sheet; a blocked dismiss asks before discarding
   const [isDirty, setIsDirty] = useState(false);

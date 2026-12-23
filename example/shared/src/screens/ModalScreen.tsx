@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect } from 'react';
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { TrueSheet, TrueSheetProvider } from '@lodev09/react-native-true-sheet';
 
 import {
@@ -33,8 +33,8 @@ export const ModalScreen = ({ onNavigateToTest, onDismiss }: ModalScreenProps) =
   const basicSheet = useRef<TrueSheet>(null);
   const blankSheet = useRef<TrueSheet>(null);
 
-  const basicButton = useRef<View>(null);
-  const flatlistButton = useRef<View>(null);
+  const basicButton = useRef<ViewInstance>(null);
+  const flatlistButton = useRef<ViewInstance>(null);
   const inputRect = useInputAlignmentRect();
 
   const [modalVisible, setModalVisible] = useState(false);
