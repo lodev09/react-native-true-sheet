@@ -500,41 +500,108 @@ describe('web present and dismiss', () => {
     });
     expect(result.UNSAFE_getByType(Drawer.Root).props.open).toBe(false);
   });
+});
+
+describe('web stacked sheets', () => {
+  const { MutationObserver } = global;
+
+  beforeEach(() => {
+    global.MutationObserver = class {
+      observe() {}
+      disconnect() {}
+    } as unknown as typeof MutationObserver;
+  });
+
+  afterEach(() => {
+    global.MutationObserver = MutationObserver;
+  });
+
+  const createNodeMock = () =>
+    Object.assign(new MockElement(), {
+      style: { getPropertyValue: () => '0px', transform: '' },
+    });
+  const flush = () =>
+    act(async () => {
+      jest.runOnlyPendingTimers();
+    });
 
   it('only focuses the top sheet when presentations overlap', () => {
     const parent = createRef<TrueSheetMethods>();
     const child = createRef<TrueSheetMethods>();
     const parentFocus = jest.fn();
     const childFocus = jest.fn();
-    const { MutationObserver } = global;
-    global.MutationObserver = class {
-      observe() {}
-      disconnect() {}
-    } as unknown as typeof MutationObserver;
-    try {
-      render(
-        <TrueSheetProvider>
-          <TrueSheet ref={parent} onDidFocus={parentFocus} />
-          <TrueSheet ref={child} onDidFocus={childFocus} />
-        </TrueSheetProvider>,
-        {
-          createNodeMock: () =>
-            Object.assign(new MockElement(), {
-              style: { getPropertyValue: () => '0px', transform: '' },
-            }),
-        }
-      );
-      fire(() => parent.current!.present());
-      fire(() => child.current!.present());
-      act(() => jest.runOnlyPendingTimers());
-      expect(parentFocus).not.toHaveBeenCalled();
-      expect(childFocus).toHaveBeenCalledTimes(1);
-      fire(() => child.current!.dismiss());
-      act(() => jest.runOnlyPendingTimers());
-      expect(parentFocus).toHaveBeenCalledTimes(1);
-    } finally {
-      global.MutationObserver = MutationObserver;
+    render(
+      <TrueSheetProvider>
+        <TrueSheet ref={parent} onDidFocus={parentFocus} />
+        <TrueSheet ref={child} onDidFocus={childFocus} />
+      </TrueSheetProvider>,
+      { createNodeMock }
+    );
+    fire(() => parent.current!.present());
+    fire(() => child.current!.present());
+    act(() => jest.runOnlyPendingTimers());
+    expect(parentFocus).not.toHaveBeenCalled();
+    expect(childFocus).toHaveBeenCalledTimes(1);
+    fire(() => child.current!.dismiss());
+    act(() => jest.runOnlyPendingTimers());
+    expect(parentFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the sheets above on dismiss', async () => {
+    const refs = [0, 1, 2].map(() => createRef<TrueSheetMethods>());
+    const onDidDismiss = jest.fn();
+    render(
+      <TrueSheetProvider>
+        {refs.map((ref, i) => (
+          <TrueSheet key={i} ref={ref} onDidDismiss={() => onDidDismiss(i)} />
+        ))}
+      </TrueSheetProvider>,
+      { createNodeMock }
+    );
+    for (const ref of refs) {
+      fire(() => ref.current!.present());
+      await flush();
     }
+    fire(() => refs[1]!.current!.dismiss());
+    await flush();
+    await flush();
+    expect(onDidDismiss.mock.calls.flat().sort()).toEqual([1, 2]);
+  });
+
+  it('keeps a sheet that presents as the sheet below starts to dismiss', async () => {
+    const ref = createRef<TrueSheetMethods>();
+    const events: string[] = [];
+    // Dismisses from an effect, like a closing route of the sheet navigator
+    const ClosingSheet = ({ closing }: { closing: boolean }) => {
+      useEffect(() => {
+        if (closing) ref.current!.dismiss();
+      }, [closing]);
+      return (
+        <TrueSheet
+          ref={ref}
+          initialDetentIndex={0}
+          onDidDismiss={() => events.push('A didDismiss')}
+        />
+      );
+    };
+    const renderSheets = (closing: boolean) => (
+      <TrueSheetProvider>
+        <ClosingSheet closing={closing} />
+        {closing && (
+          <TrueSheet
+            initialDetentIndex={0}
+            onDidPresent={() => events.push('B didPresent')}
+            onDidDismiss={() => events.push('B didDismiss')}
+          />
+        )}
+      </TrueSheetProvider>
+    );
+    const result = render(renderSheets(false), { createNodeMock });
+    await flush();
+    result.rerender(renderSheets(true));
+    await flush();
+    await flush();
+    expect(events.sort()).toEqual(['A didDismiss', 'B didPresent']);
   });
 });
 

@@ -22,7 +22,7 @@ export interface SheetHandle {
 type SheetRef = RefObject<SheetHandle | null>;
 type NodeRef = RefObject<HTMLDivElement | null>;
 
-interface StackEntry {
+export interface StackEntry {
   ref: SheetRef;
   nodeRef: NodeRef;
   isFormSheetRef: RefObject<boolean>;
