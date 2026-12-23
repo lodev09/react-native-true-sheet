@@ -194,8 +194,8 @@ class TrueSheetOverlayRootView(private val reactContext: ThemedReactContext) :
 
   override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
     eventDispatcher?.let { dispatcher ->
-      if (touchDeduper.shouldDispatch(event)) {
-        jsTouchDispatcher.handleTouchEvent(event, dispatcher, reactContext)
+      touchDeduper.dispatch(event) { touch ->
+        jsTouchDispatcher.handleTouchEvent(touch, dispatcher, reactContext)
       }
       jsPointerDispatcher.handleMotionEvent(event, dispatcher, true)
     }
@@ -211,8 +211,8 @@ class TrueSheetOverlayRootView(private val reactContext: ThemedReactContext) :
   @SuppressLint("ClickableViewAccessibility")
   override fun onTouchEvent(event: MotionEvent): Boolean {
     eventDispatcher?.let { dispatcher ->
-      if (touchDeduper.shouldDispatch(event)) {
-        jsTouchDispatcher.handleTouchEvent(event, dispatcher, reactContext)
+      touchDeduper.dispatch(event) { touch ->
+        jsTouchDispatcher.handleTouchEvent(touch, dispatcher, reactContext)
       }
       jsPointerDispatcher.handleMotionEvent(event, dispatcher, false)
     }
