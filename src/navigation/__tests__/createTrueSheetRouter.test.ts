@@ -544,6 +544,13 @@ describe('createTrueSheetRouter', () => {
     const focusRoute = (state: State, key: string) =>
       router.getStateForRouteFocus(state, key) as State;
 
+    const removeRoute = (state: State, source: string) =>
+      router.getStateForAction(
+        state,
+        { ...TrueSheetActions.remove(), source },
+        configOptions
+      ) as State;
+
     it('dismisses the sheets above the base route instead of removing them', () => {
       const state = makeState([makeRoute('Home'), makeRoute('Details'), makeRoute('Settings')]);
       const nextState = focusRoute(state, 'Home-test');
@@ -553,11 +560,7 @@ describe('createTrueSheetRouter', () => {
       expect(nextState.routes[2]?.dismissing).toBe(true);
       expect(nextState.index).toBe(2);
 
-      const removed = router.getStateForAction(
-        nextState,
-        { ...TrueSheetActions.remove(), source: 'Details-test' },
-        configOptions
-      ) as State;
+      const removed = removeRoute(nextState, 'Details-test');
       expect(removed.routes.map((r) => r.name)).toEqual(['Home']);
     });
 
@@ -575,8 +578,39 @@ describe('createTrueSheetRouter', () => {
       const focused = focusRoute(state, 'Home-test');
       const focusedAgain = focusRoute(focused, 'Home-test');
 
-      expect(focusedAgain.routes).toEqual(focused.routes);
-      expect(focusedAgain.index).toBe(2);
+      expect(focusedAgain).toBe(focused);
+    });
+
+    it('dismisses a sheet pushed during a previous dismissal when the base is focused again', () => {
+      const state = makeState([makeRoute('Home'), makeRoute('Details')]);
+      const focused = focusRoute(state, 'Home-test');
+      const pushed = router.getStateForAction(
+        focused,
+        TrueSheetActions.push('Settings'),
+        configOptions
+      ) as State;
+      const refocused = focusRoute(pushed, 'Home-test');
+
+      expect(refocused.routes[2]?.closing).toBe(true);
+      const removed = removeRoute(refocused, 'Details-test');
+      expect(removed.routes.map((r) => r.name)).toEqual(['Home', 'Settings']);
+      expect(removed.index).toBe(1);
+    });
+
+    it('keeps the newer stack mounted until its own dismissal finishes', () => {
+      const state = makeState([
+        makeRoute('Home'),
+        makeRoute('Details', { closing: true }),
+        makeRoute('Settings'),
+        makeRoute('Profile'),
+      ]);
+      const focused = focusRoute(state, 'Home-test');
+      const removed = removeRoute(focused, 'Details-test');
+
+      expect(removed.routes.map((r) => r.name)).toEqual(['Home', 'Settings', 'Profile']);
+      expect(removed.routes[1]?.closing).toBe(true);
+      expect(removed.routes[2]?.dismissing).toBe(true);
+      expect(removeRoute(removed, 'Settings-test').routes).toEqual([state.routes[0]]);
     });
 
     it('returns the state as is for the focused route, a leaving route or an unknown key', () => {

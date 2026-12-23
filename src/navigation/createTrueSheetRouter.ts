@@ -108,10 +108,14 @@ export const getTrueSheetStateForAction = <State extends SheetState>(
         return null;
       }
 
-      // Target index is the route we want to stay on (land on after pop)
-      // closingIndex is the first route to be dismissed (the one after target)
-      const targetIndex = state.routes.length - 1 - actualCount;
-      const closingIndex = targetIndex + 1;
+      // A dismiss already in progress won't take sheets pushed after it started.
+      const firstPoppedIndex = state.routes.length - actualCount;
+      const closingIndex = state.routes.findIndex(
+        (route, i) => i >= firstPoppedIndex && isActiveRoute(route)
+      );
+      if (closingIndex === -1) {
+        return state;
+      }
 
       // Mark only the bottom-most route to pop as closing
       // The sheet's dismiss() will handle dismissing sheets above it first.
@@ -164,13 +168,14 @@ export const getTrueSheetStateForAction = <State extends SheetState>(
         return state;
       }
 
-      // Remove the route and the routes dismissed with it. A popped route keeps the
-      // routes pushed after the pop started: they aren't stacked on it natively.
+      // Only consecutive dismissing routes belong to this pop. A later pop can
+      // have its own closing sheet and sheets stacked above it.
       const removed = state.routes[routeIndex]!;
-      const isPopped = !isActiveRoute(removed);
-      const routes = state.routes.filter(
-        (route, i) => i < routeIndex || (i > routeIndex && isPopped && !route.dismissing)
-      );
+      let end = isActiveRoute(removed) ? state.routes.length : routeIndex + 1;
+      while (state.routes[end]?.dismissing) {
+        end++;
+      }
+      const routes = [...state.routes.slice(0, routeIndex), ...state.routes.slice(end)];
 
       return {
         ...state,
