@@ -16,6 +16,7 @@
 - A `navigate` handled by a navigator nested in the base screen, such as a tab press under a non-dimmed sheet, now dismisses the sheets instead of removing them from the navigator at once. ([#1115](https://github.com/lodev09/react-native-true-sheet/pull/1115) by [@sikhunit10](https://github.com/sikhunit10))
 - The sheet navigator now keeps sheets pushed while you swipe another sheet away, including from a `sheetDidDismiss` listener. ([#1125](https://github.com/lodev09/react-native-true-sheet/pull/1125) by [@lodev09](https://github.com/lodev09))
 - The `TrueSheet` and `ReanimatedTrueSheet` Jest mocks now pass their props to the view they render, as the Jest guide says, so tests can find a mocked sheet by `testID` or `accessibilityLabel`. ([#1116](https://github.com/lodev09/react-native-true-sheet/pull/1116) by [@sikhunit10](https://github.com/sikhunit10) and [@lodev09](https://github.com/lodev09))
+- The `navigation` Jest mock now exports `createTrueSheetRouter`, so tests of code that builds a custom router with it no longer get `undefined`. ([#1136](https://github.com/lodev09/react-native-true-sheet/pull/1136) by [@sameerkali](https://github.com/sameerkali))
 
 ### 💡 Others
 
