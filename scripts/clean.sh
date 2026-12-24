@@ -79,7 +79,8 @@ clean_bare() {
   ./gradlew clean -q
   cd ../../..
   cd example/bare/ios
-  pod install
+  # `pod install` keeps this pod at its old version after a React Native bump
+  pod update React-Core-prebuilt --no-repo-update
   cd ../../..
 }
 
