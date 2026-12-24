@@ -1211,10 +1211,17 @@ static void TrueSheetRunAfterTransition(UIViewController *controller, dispatch_b
   [self updateStateWithSize:size];
 }
 
-// Layouts during a drag measure the keyboard against UIKit's in-flight sheet
-// transform, leaving the footer's keyboard slide off by a point or so.
+// Layouts during a drag or resize measure the keyboard against UIKit's in-flight
+// sheet transform, leaving the footer's keyboard slide off by a few points. Eased,
+// as correcting a resize in one frame shows.
 - (void)viewControllerDidSettle {
-  [_containerView updateFooterKeyboardOffset];
+  [UIView animateWithDuration:0.2
+                        delay:0
+                      options:UIViewAnimationOptionAllowUserInteraction
+                   animations:^{
+                     [self->_containerView updateFooterKeyboardOffset];
+                   }
+                   completion:nil];
 }
 
 - (void)viewControllerSafeAreaInsetsDidChange {

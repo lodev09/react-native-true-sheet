@@ -103,6 +103,7 @@ static char TrueSheetAccessibilityHiddenViewsKey;
 
   BOOL _pendingContentSizeChange;
   BOOL _pendingDetentsChange;
+  BOOL _settleScheduled;
   BOOL _isDragging;
   // The sheet's height and detent as the current drag began
   CGFloat _dragStartHeight;
@@ -205,11 +206,22 @@ static char TrueSheetAccessibilityHiddenViewsKey;
   return self.sheetPresentationController;
 }
 
-// YES while a child controller is stacked on top (e.g. a nested sheet) —
-// UIKit's push-back scaling mutates the frame while the sheet is backgrounded.
+// YES while another TrueSheet is stacked on top — UIKit's push-back scaling
+// mutates the frame while the sheet is backgrounded. Only a TrueSheet lays this
+// sheet out again as it dismisses; behind any other controller (e.g. a page sheet
+// modal), a size skipped now would never be reported.
 - (BOOL)isStackedBehindChild {
   UIViewController *presented = self.presentedViewController;
-  return presented != nil && !presented.isBeingDismissed;
+  return [presented isKindOfClass:[TrueSheetViewController class]] && !presented.isBeingDismissed;
+}
+
+// YES while a controller on top moves this sheet: UIKit pushes it back, or takes it
+// out of the window. A transparent modal leaves it in place, still at rest.
+- (BOOL)isDisplacedByChild {
+  UIViewController *presented = self.presentedViewController;
+  UIModalPresentationStyle style = presented.modalPresentationStyle;
+  return presented != nil && style != UIModalPresentationOverFullScreen &&
+         style != UIModalPresentationOverCurrentContext;
 }
 
 - (UIView *)presentedView {
@@ -1330,13 +1342,13 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   // Mid-drag the frame tracks the finger — never settle or learn from it;
   // pending changes keep their flags and settle once the drag ends.
   if (self.hasPendingLayoutChange && !_isDragging) {
-    [self settleAtDetentIndex:self.currentDetentIndex debug:@"layout"];
+    [self settleAfterLayout];
   } else {
     // A child on top moves this sheet two ways: an animated collapse/restore
     // step (presenting/dismissing) — emit the target non-realtime so JS
     // animates to it — or direct per-frame re-layouts while the child drags,
     // which stay realtime. Mid-drag no child is on top, so drags emit realtime.
-    BOOL realtime = self.presentedViewController == nil || !self.isPresentedViewAnimating;
+    BOOL realtime = !self.isDisplacedByChild || !self.isPresentedViewAnimating;
 
     // A layout pass at rest can nudge the frame by a sub-pixel amount
     // (pixel-grid snapping after present), leaving the interpolated index
@@ -1344,7 +1356,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
     // at the current detent so the drift is absorbed instead of emitted.
     // The tight threshold keeps real movement (e.g. scroll-driven expansion
     // or a drag hovering near the detent) from being absorbed.
-    if (!_isDragging && self.presentedViewController == nil && !self.isPresentedViewAnimating) {
+    if (!_isDragging && !self.isDisplacedByChild && !self.isPresentedViewAnimating) {
       NSInteger index = self.currentDetentIndex;
       CGFloat expectedHeight = [_detentCalculator resolvedHeightForIndex:index];
       CGFloat actualHeight = self.screenHeight - self.currentPosition;
@@ -1632,15 +1644,37 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   _pendingContentSizeChange = NO;
   _pendingDetentsChange = NO;
 
-  // Don't learn while a child sits on top — the deck transform skews the
+  // Don't learn while a child displaces this sheet — the deck transform skews the
   // measured frame; the next unobstructed settle learns.
-  if (self.presentedViewController == nil) {
+  if (!self.isDisplacedByChild) {
     [self learnOffsetForDetentIndex:index];
     [self correctHingeOffsetForIndex:index];
   }
 
   [self emitChangePositionDelegateWithPosition:self.currentPosition realtime:NO debug:debug];
   [self.delegate viewControllerDidSettle];
+}
+
+// UIKit moves a floating sheet (iOS 26+) a few points once this layout pass is over,
+// so the position is only final on the next run loop turn.
+- (void)settleAfterLayout {
+  if (_settleScheduled) {
+    return;
+  }
+
+  _settleScheduled = YES;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    self->_settleScheduled = NO;
+
+    // Left pending, the change settles in the next layout pass, or once the drag,
+    // transition, or back swipe that started meanwhile ends
+    if (!self.hasPendingLayoutChange || !self.isPresented || self.isBeingDismissed || self->_isDragging ||
+        self->_isTransitioning || self->_isInteractiveDismiss || self.viewIfLoaded.layer.needsLayout) {
+      return;
+    }
+
+    [self settleAtDetentIndex:self.currentDetentIndex debug:@"layout"];
+  });
 }
 
 #pragma mark - Interactive Navigation Dismiss
@@ -1756,9 +1790,10 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 - (void)emitChangePositionDelegateWithPosition:(CGFloat)position realtime:(BOOL)realtime debug:(NSString *)debug {
   UIViewController *presented = self.presentedViewController;
   if (presented) {
+    // These take the sheet out of the window. The "over" styles leave it in place, so
+    // a resize behind them settles now and nothing re-emits it once they dismiss.
     UIModalPresentationStyle style = presented.modalPresentationStyle;
-    if (style == UIModalPresentationFullScreen || style == UIModalPresentationOverFullScreen ||
-        style == UIModalPresentationCurrentContext || style == UIModalPresentationOverCurrentContext) {
+    if (style == UIModalPresentationFullScreen || style == UIModalPresentationCurrentContext) {
       return;
     }
   }
@@ -1783,8 +1818,8 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
     .index = [self interpolatedIndexForPosition:position],
   };
 
-  // A child on top only pushes this sheet back, its detent stays.
-  if (!presented) {
+  // A child that displaces this sheet doesn't change its detent.
+  if (!self.isDisplacedByChild) {
     _dimView.alpha = [self dimAlphaForPosition:position index:state.index];
   }
 

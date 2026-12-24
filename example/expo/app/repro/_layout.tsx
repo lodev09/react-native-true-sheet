@@ -23,10 +23,15 @@ export default function ReproLayout() {
         options={{ presentation: 'fullScreenModal', headerShown: false }}
       />
       <Stack.Screen name="page-sheet" options={{ presentation: 'modal', headerShown: false }} />
+      <Stack.Screen
+        name="transparent-modal"
+        options={{ presentation: 'transparentModal', headerShown: false }}
+      />
       <Stack.Screen name="sheet" options={{ headerShown: false }} />
       <Stack.Screen name="dismiss-stack" options={{ title: 'dismissStack' }} />
       <Stack.Screen name="stack-resume" options={{ title: 'Stack resume' }} />
       <Stack.Screen name="stack-resize" options={{ title: 'Stack resize' }} />
+      <Stack.Screen name="modal-resize" options={{ title: 'Modal resize' }} />
       <Stack.Screen name="stack-keyboard" options={{ title: 'Stack keyboard' }} />
       <Stack.Screen name="footer-accessibility" options={{ title: 'Footer accessibility' }} />
       <Stack.Screen
