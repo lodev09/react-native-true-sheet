@@ -18,6 +18,11 @@ export const createTrueSheetNavigator = jest.fn(() => ({
 export const createTrueSheetScreen = jest.fn((config: object) => config);
 
 /**
+ * The real router: it only builds navigation state, with no native code to mock.
+ */
+export { createTrueSheetRouter } from '../navigation/createTrueSheetRouter';
+
+/**
  * Mock TrueSheetActions for testing.
  */
 export const TrueSheetActions = {
@@ -70,10 +75,12 @@ export const useTrueSheetNavigation = jest.fn(<T extends ParamListBase = ParamLi
 export type { TrueSheetActionType } from '../navigation/actions';
 export type { DetentInfoEventPayload, PositionChangeEventPayload } from '../TrueSheet.types';
 export type {
+  StackRouterFactory,
   TrueSheetNavigationEventMap,
   TrueSheetNavigationHelpers,
   TrueSheetNavigationOptions,
   TrueSheetNavigationProp,
   TrueSheetNavigationState,
+  TrueSheetRouterOptions,
   TrueSheetScreenProps,
 } from '../navigation/types';
