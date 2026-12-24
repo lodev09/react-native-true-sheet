@@ -1533,9 +1533,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
         // Dispatch so UIKit picks the target detent first; the settle emit is
         // non-realtime and JS animates alongside UIKit's snap spring.
         dispatch_async(dispatch_get_main_queue(), ^{
-          NSInteger endIndex = self.currentDetentIndex;
-          [self->_grabberView updateAccessibilityValueWithIndex:endIndex detentCount:self->_detents.count];
-          [self settleAtDetentIndex:endIndex debug:@"drag end"];
+          [self settleAtDetentIndex:self.currentDetentIndex debug:@"drag end"];
         });
       }
 
@@ -2648,11 +2646,19 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
 - (void)sheetPresentationControllerDidChangeSelectedDetentIdentifier:
   (UISheetPresentationController *)sheetPresentationController {
+  // handlePanGesture: settles drags, but never runs for a swipe behind an undimmed
+  // sheet or a tap on the system grabber.
+  BOOL shouldSettle = !_isDragging && !_isTransitioning;
+
   dispatch_async(dispatch_get_main_queue(), ^{
     NSInteger index = self.currentDetentIndex;
     if (index >= 0) {
       CGFloat detent = [self detentValueForIndex:index];
       [self.delegate viewControllerDidChangeDetent:index position:self.currentPosition detent:detent];
+      [self->_grabberView updateAccessibilityValueWithIndex:index detentCount:self->_detents.count];
+      if (shouldSettle) {
+        [self settleAtDetentIndex:index debug:@"detent change"];
+      }
     }
   });
 }
