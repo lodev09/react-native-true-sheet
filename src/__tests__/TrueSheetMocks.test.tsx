@@ -6,6 +6,7 @@ import { render } from '@testing-library/react-native';
 import { TrueSheet, TrueSheetProvider, useTrueSheet } from '../mocks';
 import {
   createTrueSheetNavigator,
+  createTrueSheetRouter,
   TrueSheetActions,
   useTrueSheetNavigation,
 } from '../mocks/navigation';
@@ -16,6 +17,7 @@ import {
   useReanimatedPositionChangeHandler,
 } from '../mocks/reanimated';
 import { TrueSheetActions as RealTrueSheetActions } from '../navigation/actions';
+import { createTrueSheetRouter as realCreateTrueSheetRouter } from '../navigation/createTrueSheetRouter';
 
 describe('TrueSheet Mocks', () => {
   beforeEach(() => {
@@ -167,6 +169,12 @@ describe('TrueSheet Mocks', () => {
       jest.clearAllMocks();
       createTrueSheetNavigator();
       expect(createTrueSheetNavigator).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('createTrueSheetRouter Mock', () => {
+    it('should export the real router', () => {
+      expect(createTrueSheetRouter).toBe(realCreateTrueSheetRouter);
     });
   });
 
