@@ -1,5 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { TrueSheet } from '@lodev09/react-native-true-sheet';
 
@@ -12,12 +19,16 @@ import { ReproScreen } from '../../components/ReproScreen';
 const RESIZE_DELAY = 1000;
 const CLOSE_DELAY = 100;
 
+type ModalRoute = '/repro/modal' | '/repro/page-sheet' | '/repro/transparent-modal';
+
 export default function ReproModalResize() {
   const router = useRouter();
+  const { height } = useWindowDimensions();
   const sheet = useRef<TrueSheet>(null);
   const scrollable = useRef<ScrollViewInstance>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const [rows, setRows] = useState(2);
+  const [position, setPosition] = useState<number>();
 
   // Closing the modal by hand refocuses this screen, and a pending router.back() would then pop it.
   useFocusEffect(
@@ -26,7 +37,7 @@ export default function ReproModalResize() {
     }, [])
   );
 
-  const resizeUnder = (modal: '/repro/modal' | '/repro/page-sheet') => {
+  const resizeUnder = (modal: ModalRoute) => {
     router.push(modal);
     timers.current = [
       setTimeout(() => setRows((count) => (count === 2 ? 6 : 2)), RESIZE_DELAY),
@@ -37,15 +48,22 @@ export default function ReproModalResize() {
   return (
     <ReproScreen
       title="Repro modal resize"
-      description="iOS: open the sheet, then a modal from it. The rows change under the modal, which closes on its own. The footer should sit on the sheet's bottom edge."
+      description="iOS: open the sheet, then a modal from it. The rows change under the modal, which closes on its own. The footer should sit on the sheet's bottom edge, and the position label just above its top edge."
     >
       <Button testID="present" text="Open sheet" onPress={() => sheet.current?.present()} />
+      {position !== undefined && (
+        <View style={[styles.position, { bottom: height - position + GAP }]}>
+          <Text style={styles.text}>onPositionChange: {Math.round(position)}</Text>
+        </View>
+      )}
       <TrueSheet
         ref={sheet}
         detents={['auto']}
         dimmed={false}
         backgroundColor={DARK}
         scrollableRef={scrollable}
+        onPositionChange={(event) => setPosition(event.nativeEvent.position)}
+        onDidDismiss={() => setPosition(undefined)}
         footer={
           <View style={styles.footer}>
             <Text style={styles.text}>FOOTER ({rows} rows)</Text>
@@ -59,6 +77,11 @@ export default function ReproModalResize() {
             testID="page-sheet"
             text="Resize under page sheet"
             onPress={() => resizeUnder('/repro/page-sheet')}
+          />
+          <Button
+            testID="transparent"
+            text="Resize under transparent modal"
+            onPress={() => resizeUnder('/repro/transparent-modal')}
           />
           <Button
             testID="full-screen"
@@ -94,6 +117,15 @@ const styles = StyleSheet.create({
   },
   footer: {
     padding: SPACING,
+  },
+  position: {
+    position: 'absolute',
+    alignSelf: 'center',
+    paddingHorizontal: SPACING,
+    paddingVertical: SPACING / 2,
+    borderRadius: SPACING,
+    backgroundColor: 'black',
+    pointerEvents: 'none',
   },
   text: {
     color: 'white',

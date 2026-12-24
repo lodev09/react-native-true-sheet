@@ -29,7 +29,7 @@ A sheet with a child on top mirrors the child's resize as its own non-realtime e
 
 On Android the values can flip between the target and the real top when Material's nested pre-scroll snaps the sheet — confirm with a frame trace before calling it a jump.
 
-iOS settle path for reference: `TrueSheetViewController` sets `_pendingContentSizeChange` / `_pendingDetentsChange`, and the next `viewWillLayoutSubviews` calls `settleAtDetentIndex` (non-realtime). Code paths that refresh the auto/peek heights before `setupSheetDetentsForSizeChange` runs hide the change and skip the settle.
+iOS settle path for reference: `TrueSheetViewController` sets `_pendingContentSizeChange` / `_pendingDetentsChange`, and the next `viewWillLayoutSubviews` queues `settleAtDetentIndex` (non-realtime) for the next run loop turn, once UIKit has placed the sheet. Code paths that refresh the auto/peek heights before `setupSheetDetentsForSizeChange` runs hide the change and skip the settle.
 
 ## Live prop overrides
 

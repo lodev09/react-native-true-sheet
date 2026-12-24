@@ -103,6 +103,7 @@ static char TrueSheetAccessibilityHiddenViewsKey;
 
   BOOL _pendingContentSizeChange;
   BOOL _pendingDetentsChange;
+  BOOL _settleScheduled;
   BOOL _isDragging;
   // The sheet's height and detent as the current drag began
   CGFloat _dragStartHeight;
@@ -1341,7 +1342,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   // Mid-drag the frame tracks the finger — never settle or learn from it;
   // pending changes keep their flags and settle once the drag ends.
   if (self.hasPendingLayoutChange && !_isDragging) {
-    [self settleAtDetentIndex:self.currentDetentIndex debug:@"layout"];
+    [self settleAfterLayout];
   } else {
     // A child on top moves this sheet two ways: an animated collapse/restore
     // step (presenting/dismissing) — emit the target non-realtime so JS
@@ -1652,6 +1653,28 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
 
   [self emitChangePositionDelegateWithPosition:self.currentPosition realtime:NO debug:debug];
   [self.delegate viewControllerDidSettle];
+}
+
+// UIKit moves a floating sheet (iOS 26+) a few points once this layout pass is over,
+// so the position is only final on the next run loop turn.
+- (void)settleAfterLayout {
+  if (_settleScheduled) {
+    return;
+  }
+
+  _settleScheduled = YES;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    self->_settleScheduled = NO;
+
+    // Left pending, the change settles in the next layout pass, or once the drag,
+    // transition, or back swipe that started meanwhile ends
+    if (!self.hasPendingLayoutChange || !self.isPresented || self.isBeingDismissed || self->_isDragging ||
+        self->_isTransitioning || self->_isInteractiveDismiss || self.viewIfLoaded.layer.needsLayout) {
+      return;
+    }
+
+    [self settleAtDetentIndex:self.currentDetentIndex debug:@"layout"];
+  });
 }
 
 #pragma mark - Interactive Navigation Dismiss
