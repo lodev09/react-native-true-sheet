@@ -20,7 +20,7 @@
 
 ### 💡 Others
 
-- **Web**: Replaced the vendored Vaul drawer with CSS scroll snap, for smoother drags, trackpad and mouse wheel support, and keyboard and `peek` behavior closer to native. A mouse now drags the sheet only by its grabber, so text in the sheet can be selected, and `onPositionChange` reports `index` -1 once the sheet reaches the bottom edge, like native. ([#1121](https://github.com/lodev09/react-native-true-sheet/pull/1121) by [@lodev09](https://github.com/lodev09))
+- **Web**: Replaced the vendored Vaul drawer with CSS scroll snap, for smoother drags, trackpad and mouse wheel support, and keyboard and `peek` behavior closer to native. A mouse now drags the sheet only by its grabber, so text in the sheet can be selected, and `onPositionChange` reports `index` -1 once the sheet reaches the bottom edge, like native. ([#1121](https://github.com/lodev09/react-native-true-sheet/pull/1121), [#1137](https://github.com/lodev09/react-native-true-sheet/pull/1137) by [@lodev09](https://github.com/lodev09))
 - The Expo example now runs Expo SDK 58.1 and the bare example React Native 0.88.2. The SDK 57 example (`example/expo-57`) is removed; the library still supports SDK 57. ([#1131](https://github.com/lodev09/react-native-true-sheet/pull/1131) by [@lodev09](https://github.com/lodev09))
 
 ## 4.2.3
