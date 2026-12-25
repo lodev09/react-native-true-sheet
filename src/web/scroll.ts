@@ -276,6 +276,29 @@ export function useSheetScroll(
       revealFocusedElement(drawer);
     };
 
+    // Before Safari 27, bringing back the snap points a hold turned off makes the sheet jump to the
+    // lowest one, even mid-drag. Snapping has to be off while they come back.
+    const resumeSnapping = () => {
+      if (scroller.getAttribute('data-truesheet-snapping') === 'hold') {
+        scroller.setAttribute('data-truesheet-snapping', 'off');
+        // Forces a layout, or Safari only sees the end result
+        scroller.getBoundingClientRect();
+      }
+      scroller.removeAttribute('data-truesheet-snapping');
+    };
+
+    // The active detent only changes once the sheet settles. Until then, a quick next swipe would
+    // find the list of a fully raised sheet still locked.
+    const syncListLock = () => {
+      const {
+        state: { draggable, index: active },
+        geometry: { points },
+      } = current.current;
+      const highest = Math.max(...points);
+      if (!draggable || points[active] === highest) return;
+      drawer.toggleAttribute('data-truesheet-scroll-locked', scroller.scrollTop < highest - 1);
+    };
+
     const place = (animate: boolean) => {
       const {
         state: { index: active },
@@ -288,7 +311,8 @@ export function useSheetScroll(
       // could also stop a scroll that the page hasn't heard of yet.
       if (!animate && Math.abs(scroller.scrollTop - offset) <= 1) update(isResting());
       else moveTo(offset, animate);
-      scroller.removeAttribute('data-truesheet-snapping');
+      resumeSnapping();
+      syncListLock();
     };
 
     const goTo = (next: number, animate = true) => {
@@ -362,7 +386,7 @@ export function useSheetScroll(
       if (isPastDismiss(deliberate ? velocity : 0)) {
         scroller.setAttribute('data-truesheet-snapping', 'off');
       } else if (deliberate) {
-        scroller.removeAttribute('data-truesheet-snapping');
+        resumeSnapping();
       }
     };
 
@@ -440,6 +464,8 @@ export function useSheetScroll(
       else if (wheeled) aimWheel(scroller.scrollTop + origin < reveal);
       if (!mouse) scheduleSettle();
       update();
+      // Not on touch, as in update()
+      if (!touch) syncListLock();
       const exits = scroller.getAttribute('data-truesheet-snapping') === 'exit';
       if (exits && scroller.scrollTop < EXIT_DISTANCE) onDismiss();
     };
@@ -456,7 +482,10 @@ export function useSheetScroll(
       wheeled = false;
       startMotion(event.timeStamp);
       window.clearTimeout(idleTimer);
-      if (!scrolling) scroller.setAttribute('data-truesheet-snapping', 'hold');
+      // Until the detent the sheet arrived at is active, a hold would take the sheet back to the old one
+      if (!scrolling && arrived == null) {
+        scroller.setAttribute('data-truesheet-snapping', 'hold');
+      }
       update();
     };
     const endTouch = (event: TouchEvent) => {
@@ -470,7 +499,10 @@ export function useSheetScroll(
       if (event.type === 'touchend' && !start.inner && pull > Math.abs(clientX - start.x)) {
         attemptDismiss(pull - start.offset);
       }
-      if (release(event.timeStamp) != null) scheduleSettle();
+      if (release(event.timeStamp) == null) return;
+      // A drag can reach the top before lift, with no further scroll or scrollend.
+      if (scrolling) syncListLock();
+      scheduleSettle();
     };
 
     // Desktop browsers don't pan overflow containers on a mouse drag. Only the handle does, so the

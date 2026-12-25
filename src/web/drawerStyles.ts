@@ -25,6 +25,11 @@ export const drawerStyles = /* css */ `
   scrollbar-width: none;
 }
 
+/* While the sheet bounces, the browser gives the next swipe to it instead of the list. */
+[data-truesheet-scroll]:has([data-truesheet-scrollable]) {
+  overscroll-behavior-y: none;
+}
+
 [data-truesheet-scroll]::-webkit-scrollbar {
   display: none;
 }
