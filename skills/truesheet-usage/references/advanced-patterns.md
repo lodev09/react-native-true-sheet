@@ -296,7 +296,7 @@ function AnimatedBackdrop() {
 
 ## Web
 
-Touch, wheel, and trackpad gestures use CSS scroll snap, so the browser moves the sheet even while JS is busy. A mouse drags the sheet only by its `grabber`, so text in the content stays selectable. On a trackpad, the sheet follows the fingers and snaps when they lift. A mouse wheel moves it between detents: Safari on each step, Chrome once it's more than halfway to the next one. At the lowest detent, `dismissThreshold` controls how far to pull down to dismiss. The sheet stops at the largest detent and at a locked sheet's lowest detent. Pass `scrollableRef` to expand the sheet before scrolling the list. This also disables sheet bounce so the next swipe can scroll the list immediately.
+Touch, wheel, and trackpad gestures use CSS scroll snap, so the browser moves the sheet even while JS is busy. A mouse drags the sheet only by its `grabber`, so text in the content stays selectable. On a trackpad, the sheet follows the fingers and snaps when they lift. A mouse wheel moves it between detents: Safari on each step, Chrome once it's more than halfway to the next one. At the lowest detent, `dismissThreshold` controls how far to pull down to dismiss. The sheet stops at the largest detent and at a locked sheet's lowest detent. Pass `scrollableRef` to expand the sheet before scrolling the list. This also disables sheet bounce, so a swipe right after expanding scrolls the list.
 
 ### Installation
 
