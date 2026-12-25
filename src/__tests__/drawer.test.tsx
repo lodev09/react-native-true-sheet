@@ -907,7 +907,7 @@ describe('web scroll snapping', () => {
     expect(snapping()).toBe('hold');
   });
 
-  it('unlocks the list as soon as the sheet is fully raised, but not on touch', () => {
+  it('unlocks the list on lift at the top without waiting for another scroll or scrollend', () => {
     const { drawer, fire, lift, scrollTo } = setup();
     const locked = () => drawer.getAttribute('data-truesheet-scroll-locked');
     drawer.setAttribute('data-truesheet-scroll-locked', '');
@@ -915,6 +915,10 @@ describe('web scroll snapping', () => {
     scrollTo(1000);
     expect(locked()).toBe('');
     lift(1000);
+    expect(locked()).toBeUndefined();
+    fire('touchstart', 1050);
+    expect(locked()).toBeUndefined();
+    lift(1100);
     scrollTo(990);
     expect(locked()).toBe('');
     scrollTo(1000);

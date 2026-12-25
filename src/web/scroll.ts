@@ -499,7 +499,10 @@ export function useSheetScroll(
       if (event.type === 'touchend' && !start.inner && pull > Math.abs(clientX - start.x)) {
         attemptDismiss(pull - start.offset);
       }
-      if (release(event.timeStamp) != null) scheduleSettle();
+      if (release(event.timeStamp) == null) return;
+      // A drag can reach the top before lift, with no further scroll or scrollend.
+      if (scrolling) syncListLock();
+      scheduleSettle();
     };
 
     // Desktop browsers don't pan overflow containers on a mouse drag. Only the handle does, so the

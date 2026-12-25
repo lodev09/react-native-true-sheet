@@ -6,7 +6,7 @@ keywords: [bottom sheet web, react native web, bottom sheet browser, expo web]
 
 `TrueSheet` uses CSS scroll snap for touch, wheel, and trackpad gestures. The browser moves the sheet itself, so a drag stays smooth while your app is busy. On desktop, drag the [`grabber`](../reference/configuration#grabber) with the mouse or scroll with a wheel or trackpad. The mouse can still select text in the content, and without a grabber it can't drag the sheet. The sheet follows your fingers on a trackpad and snaps to a detent when you lift them. A mouse wheel moves it between detents: Safari goes to the next one on each step, and Chrome once the wheel has moved the sheet more than halfway there. At the lowest detent, a downward pull past the [dismiss threshold](../reference/configuration#dismissthreshold) dismisses the sheet.
 
-The sheet stops at its largest detent and, when dismissal is disabled, at its lowest detent. Touch drags past them bounce back in browsers that support it, like Safari.
+The sheet stops at its largest detent and, when dismissal is disabled, at its lowest detent. Browsers like Safari let the sheet bounce at these limits. When you connect a list with [`scrollableRef`](scrolling), the sheet stops without bouncing so the next swipe can scroll the list immediately.
 
 <Preview label="TrueSheet on Web" src="/img/previews/preview-web.mp4" />
 
