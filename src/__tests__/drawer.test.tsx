@@ -445,7 +445,16 @@ describe('web scroll snapping', () => {
         listen(touched.events)(name, handler),
     };
     Object.assign(window, { addEventListener: node.addEventListener });
-    const attributes = new Map<string, string>();
+    const mockAttributes = () => {
+      const attributes = new Map<string, string>();
+      return {
+        toggleAttribute: (key: string, on: boolean) =>
+          on ? attributes.set(key, '') : attributes.delete(key),
+        setAttribute: (key: string, value: string) => attributes.set(key, value),
+        removeAttribute: (key: string) => attributes.delete(key),
+        getAttribute: (key: string) => attributes.get(key),
+      };
+    };
     const body = { style: { height: '' } };
     const footer = {
       // Where the footer's bottom edge stops following the bottom of the screen
@@ -458,6 +467,7 @@ describe('web scroll snapping', () => {
       animate: jest.fn((_: { translate: string[] }) => ({ cancel: jest.fn() })),
     };
     const drawer = {
+      ...mockAttributes(),
       style: { minHeight: '' },
       contains: () => true,
       animate,
@@ -468,13 +478,9 @@ describe('web scroll snapping', () => {
     };
     const scroller = {
       ...node,
+      ...mockAttributes(),
       clientHeight: 1000,
       contains: jest.fn((_: unknown) => true),
-      toggleAttribute: (key: string, on: boolean) =>
-        on ? attributes.set(key, '') : attributes.delete(key),
-      setAttribute: (key: string, value: string) => attributes.set(key, value),
-      removeAttribute: (key: string) => attributes.delete(key),
-      getAttribute: (key: string) => attributes.get(key),
       getBoundingClientRect: () => ({ top: 0 }),
       scrollTop: 0,
       parentElement: node,
@@ -870,6 +876,51 @@ describe('web scroll snapping', () => {
     fire('touchstart');
     scrollTo(276);
     expect(snapping()).toBeUndefined();
+  });
+
+  it('turns snapping off while the snap points of a hold come back', () => {
+    const { scroller, fire, scrollTo } = setup();
+    const snapping = () => scroller.getAttribute('data-truesheet-snapping');
+    const layout = jest.spyOn(scroller, 'getBoundingClientRect');
+    layout.mockImplementation(() => {
+      expect(snapping()).toBe('off');
+      return { top: 0 };
+    });
+    fire('touchstart');
+    scrollTo(356);
+    expect(layout).toHaveBeenCalledTimes(1);
+    expect(snapping()).toBeUndefined();
+  });
+
+  it('does not hold the old detent before the one the sheet arrived at renders', () => {
+    const { scroller, state, rerender, fire, lift, scrollTo, idle } = setup();
+    const snapping = () => scroller.getAttribute('data-truesheet-snapping');
+    fire('touchstart');
+    scrollTo(600);
+    lift(1000);
+    idle();
+    fire('touchstart', 1200);
+    expect(snapping()).toBeUndefined();
+    lift(1300);
+    rerender({ ...state, index: 1, activeSnapPoint: 0.6 });
+    fire('touchstart', 1400);
+    expect(snapping()).toBe('hold');
+  });
+
+  it('unlocks the list as soon as the sheet is fully raised, but not on touch', () => {
+    const { drawer, fire, lift, scrollTo } = setup();
+    const locked = () => drawer.getAttribute('data-truesheet-scroll-locked');
+    drawer.setAttribute('data-truesheet-scroll-locked', '');
+    fire('touchstart');
+    scrollTo(1000);
+    expect(locked()).toBe('');
+    lift(1000);
+    scrollTo(990);
+    expect(locked()).toBe('');
+    scrollTo(1000);
+    expect(locked()).toBeUndefined();
+    scrollTo(700);
+    expect(locked()).toBe('');
   });
 
   it.each([
