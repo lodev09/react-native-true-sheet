@@ -1,0 +1,108 @@
+---
+date: 2026-12-28
+title: True Sheet 4.3 — Rebuilding the Web Sheet with CSS Scroll Snap
+description: We replaced Vaul with CSS scroll snap. Watch how the new web sheet keeps moving through a swipe even when JavaScript is busy.
+authors: [lodev09]
+tags: [release, web, scrolling, keyboard, navigation, bug-fixes]
+---
+
+Swipe up on a sheet just as your app starts rendering a long list of search results. In True Sheet 4.3, **the browser keeps the sheet moving while JavaScript is busy**.
+
+## Vaul vs. CSS Scroll Snap
+
+We replayed the same touch swipes in Chrome with both releases. To make the difference easy to see, we ran a 150 ms JavaScript task every 200 ms on both pages.
+
+<video
+  className="w-full rounded-2xl"
+  src="/img/previews/web-swipe.mp4"
+  width={1424}
+  height={1352}
+  aria-label="Under the same simulated JavaScript load, the 4.2.3 sheet pauses and jumps during each swipe. The 4.3.0 sheet moves smoothly between half and full height."
+  autoPlay
+  loop
+  muted
+  playsInline
+  controls
+/>
+
+The lines trace the top of each sheet frame by frame. On the left, the flat steps show where **4.2.3 paused**, then jumped to catch up. On the right, **4.3 kept moving** through the same work.
+
+## How the Browser Moves the Sheet
+
+In 4.2, our fork of Vaul tracked pointer movement in JavaScript and updated the drawer's CSS transform as you dragged. If JavaScript was busy rendering search results, the next update had to wait.
+
+In 4.3, the sheet sits inside a vertical scroll container. With `detents={[0.5, 1]}`, the first snap point puts the top of the sheet halfway up the screen. The second brings it all the way up. During a swipe, the browser can scroll the sheet on its compositor thread while your app keeps working on those results.
+
+React Aria uses the same idea for its Sheet component. In [Scrolling is All You Need: Building a Swipeable Sheet](https://react-aria.adobe.com/blog/sheet), Devon Govett walks through how snap points work and how a swipe can expand a sheet before scrolling the list inside it.
+
+### Trackpads and Mice
+
+On a trackpad, the sheet follows your fingers and snaps to a detent when you lift them. You can now use a **mouse wheel** to move between detents, too. Watch what happens when the cursor leaves the grabber and scrolls over the **Nearby** header.
+
+<video
+  className="w-full rounded-2xl"
+  src="/img/previews/web-scroll-snap.mp4"
+  width={1424}
+  height={1056}
+  aria-label="Both versions respond to dragging the grabber. Only 4.3.0 expands and collapses with the mouse wheel."
+  muted
+  playsInline
+  controls
+/>
+
+With a mouse, **drag the sheet by its grabber**. That leaves the content free for text selection, so you can drag across an address to copy it. If you've hidden the grabber, turn it back on to allow mouse dragging.
+
+## From Sheet to List
+
+On a touchscreen, swipe up once to expand the sheet, then swipe again to scroll the list. A browser like Safari can bounce at the end of the first swipe and swallow the second one. When you connect a list with [`scrollableRef`](/guides/scrolling), True Sheet stops that bounce so the next swipe goes straight to the list.
+
+```tsx
+import { TrueSheet } from '@lodev09/react-native-true-sheet'
+import { useRef } from 'react'
+import { ScrollView, Text } from 'react-native'
+
+function PlacesSheet({ addresses }: { addresses: string[] }) {
+  const listRef = useRef<ScrollView>(null)
+
+  return (
+    <TrueSheet
+      initialDetentIndex={0}
+      detents={[0.5, 1]}
+      scrollableRef={listRef}
+      style={{ flex: 1 }}
+    >
+      <ScrollView ref={listRef}>
+        {addresses.map(address => (
+          <Text key={address} selectable>
+            {address}
+          </Text>
+        ))}
+      </ScrollView>
+    </TrueSheet>
+  )
+}
+```
+
+`flex: 1` keeps the list as tall as the visible part of the sheet. If you're already passing `scrollableRef`, there's nothing to change.
+
+If you have a floating map button that follows the sheet via `onPositionChange` or `animatedPosition`, you may notice it trail by a frame during a drag. The browser moves the sheet before JavaScript receives the scroll event. The [Web guide](/guides/web#views-that-follow-the-sheet) shows how to use `ScrollTimeline` to keep the button in sync during touch drags.
+
+## Keyboard and Position Fixes
+
+On **Android**, a sheet now stays above the keyboard if its content grows while the keyboard opens. Focusing a Jetpack Compose text field, including one from `@expo/ui`, also keeps the field in view instead of scrolling the form back to the top.
+
+On **iOS**, calling `resize()` can target a detent the keyboard has already expanded the sheet to. Even though the sheet doesn't move, you now get both `onDetentChange` and the final `onPositionChange`.
+
+## Sheet Navigation
+
+Swiping a sheet away while opening another could dismiss both. The [sheet navigator](/guides/navigation) now keeps the new sheet, even if you push it from a `sheetDidDismiss` listener. On the web, you can also call `goBack()` followed by `navigate()` in the same handler without losing the next sheet.
+
+## Get It
+
+```sh
+yarn add @lodev09/react-native-true-sheet@^4.3.0
+```
+
+See the [4.3.0 release notes](https://github.com/lodev09/react-native-true-sheet/releases/tag/v4.3.0) for the full list of fixes.
+
+Thanks to [@philiplindberg](https://github.com/philiplindberg), [@krisgerhard](https://github.com/krisgerhard), [@aledebla03](https://github.com/aledebla03), [@SocDario](https://github.com/SocDario), [@marcotoniut](https://github.com/marcotoniut), [@sikhunit10](https://github.com/sikhunit10), and [@sameerkali](https://github.com/sameerkali) for contributing to 4.3!
