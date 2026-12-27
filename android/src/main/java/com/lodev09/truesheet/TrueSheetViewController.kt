@@ -485,6 +485,9 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   val currentTranslationY: Int
     get() = sheetView?.translationY?.toInt() ?: 0
 
+  // Where the sheet is drawn. Resized behind a shorter child, it can end up past the screen bottom.
+  private fun getVisibleTop(sheet: View): Int = minOf(sheet.top + sheet.translationY.toInt(), coordinatorHeight)
+
   override val isTopmostSheet: Boolean
     get() {
       val hostView = delegate as? TrueSheetView ?: return true
@@ -611,6 +614,16 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
       if (frame != laidOutSheetFrame) {
         laidOutSheetFrame.set(frame)
         if (isPresentFinished && !isBeingDismissed) TrueSheetStackManager.updateBackgroundAccessibility()
+      }
+
+      // No slide frames report that move. A rotation reports its own below.
+      if (isPresentFinished &&
+        !isBeingDismissed &&
+        !isSettling &&
+        interactionState !is InteractionState.Dragging &&
+        !hasPendingConfigurationChange
+      ) {
+        emitChangePositionDelegate(getVisibleTop(sheet))
       }
     }
 
@@ -793,7 +806,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
       else -> { }
     }
 
-    emitChangePositionDelegate(sheetTop)
+    emitChangePositionDelegate(getVisibleTop(sheetView))
 
     // Drive the parent's stack translation from our actual frame position —
     // an independently-timed animation lags behind (e.g. auto detent shrink)
@@ -2098,7 +2111,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     if (!animated) {
       sheet.animate().cancel()
       sheet.translationY = translationY.toFloat()
-      emitChangePositionDelegate(sheet.top + translationY)
+      emitChangePositionDelegate(getVisibleTop(sheet))
       onEnd?.invoke()
       return
     }
@@ -2106,10 +2119,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     sheet.animate()
       .translationY(translationY.toFloat())
       .setDuration(TRANSLATE_ANIMATION_DURATION)
-      .setUpdateListener {
-        val effectiveTop = sheet.top + sheet.translationY.toInt()
-        emitChangePositionDelegate(effectiveTop)
-      }
+      .setUpdateListener { emitChangePositionDelegate(getVisibleTop(sheet)) }
       .withEndAction {
         // Riding down behind a child (or back up) changes which sheets cover which
         TrueSheetStackManager.updateBackgroundAccessibility()
