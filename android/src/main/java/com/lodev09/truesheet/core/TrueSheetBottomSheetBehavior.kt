@@ -32,6 +32,8 @@ class TrueSheetBottomSheetBehavior<V : View> : BottomSheetBehavior<V>() {
   private var trackedEventTime = -1L
   private var trackedAction = -1
   private var velocityTracker: VelocityTracker? = null
+  private var sheet: V? = null
+  private var postedSettle: Runnable? = null
 
   init {
     // Material hides once the release point, projected by velocity * friction, passes half
@@ -43,9 +45,24 @@ class TrueSheetBottomSheetBehavior<V : View> : BottomSheetBehavior<V>() {
   // with the keyboard. TrueSheet positions sheets for the keyboard itself, and the callback
   // overwrites a parent's stack translation when the keyboard rises mid-translation.
   override fun onLayoutChild(parent: CoordinatorLayout, child: V, layoutDirection: Int): Boolean {
+    sheet = child
     val handled = super.onLayoutChild(parent, child, layoutDirection)
     ViewCompat.setWindowInsetsAnimationCallback(child, null)
     return handled
+  }
+
+  // Material posts a settle requested while a layout is pending, so it could run after a newer
+  // one (e.g. the keyboard's) and undo it. Post it here instead, where the newer one cancels it.
+  // Post it only once: the layout stays pending while the sheet is hidden or the app is stopped.
+  override fun setState(state: Int) {
+    val sheet = sheet
+    sheet?.removeCallbacks(postedSettle)
+    postedSettle = null
+    if (sheet != null && sheet.isAttachedToWindow && sheet.parent.isLayoutRequested) {
+      postedSettle = Runnable { super.setState(state) }.also { sheet.post(it) }
+      return
+    }
+    super.setState(state)
   }
 
   private fun releaseState(child: V, dragged: Boolean, velocityX: Float, velocityY: Float): Int? {
