@@ -844,6 +844,10 @@ static void TrueSheetRunAfterTransition(UIViewController *controller, dispatch_b
     return;
   }
 
+  // updateStateWithSize is too late for a view already waiting for layout: UIKit's
+  // layout pass is under way there, and layoutIfNeeded inside it skips that view.
+  [self layoutPendingContent];
+
   [_controller.sheetPresentationController animateChanges:^{
     [self->_controller resizeToDetentIndex:index];
   }];
