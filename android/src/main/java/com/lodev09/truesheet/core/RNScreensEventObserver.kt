@@ -27,9 +27,10 @@ class RNScreensEventObserver : EventDispatcherListener {
   // bottom tab) never receives them and an enclosing stack screen has to stand in.
   var ancestorScreenTags: Set<Int> = emptySet()
 
-  // Only the screen that hid the sheet brings it back. An enclosing screen reappearing
-  // must not reveal a sheet whose own screen is still covered inside it.
-  private var disappearedScreenTag: Int = 0
+  // The sheet comes back only once every screen that disappeared has reappeared. An
+  // enclosing screen reappearing must not reveal a sheet whose own screen is still
+  // covered inside it.
+  private val disappearedScreenTags = mutableSetOf<Int>()
 
   fun startObserving(dispatcher: EventDispatcher?) {
     if (eventDispatcher != null || dispatcher == null) return
@@ -56,15 +57,14 @@ class RNScreensEventObserver : EventDispatcherListener {
 
     when (event.eventName) {
       "topWillDisappear" -> {
-        if (disappearedScreenTag != 0) return
-        disappearedScreenTag = event.viewTag
-        delegate?.presenterScreenWillDisappear()
+        val wasVisible = disappearedScreenTags.isEmpty()
+        disappearedScreenTags.add(event.viewTag)
+        if (wasVisible) delegate?.presenterScreenWillDisappear()
       }
 
       "topWillAppear" -> {
-        if (event.viewTag != disappearedScreenTag) return
-        disappearedScreenTag = 0
-        delegate?.presenterScreenWillAppear()
+        if (!disappearedScreenTags.remove(event.viewTag)) return
+        if (disappearedScreenTags.isEmpty()) delegate?.presenterScreenWillAppear()
       }
     }
   }
