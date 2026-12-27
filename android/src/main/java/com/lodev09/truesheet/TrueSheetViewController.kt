@@ -507,6 +507,9 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   // =============================================================================
 
   fun createSheet() {
+    // Cached before the window had its insets, or before a rotation, they'd be stale
+    invalidateScreenMetrics()
+
     if (coordinatorLayout != null) return
 
     // Create coordinator layout
