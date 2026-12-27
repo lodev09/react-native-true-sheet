@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 4.3.0
+
 ### 🐛 Bug fixes
 
 - **iOS**: `onPositionChange` now reports the settled position when `detents` or content size change without moving the sheet. If the change happens during a back swipe, cancelling the swipe also keeps the index accurate on the next drag. ([#1118](https://github.com/lodev09/react-native-true-sheet/pull/1118), [#1128](https://github.com/lodev09/react-native-true-sheet/pull/1128) by [@philiplindberg](https://github.com/philiplindberg) and [@lodev09](https://github.com/lodev09))
