@@ -35,6 +35,9 @@ class TrueSheetBottomSheetBehavior<V : View> : BottomSheetBehavior<V>() {
   private var sheet: V? = null
   private var postedSettle: Runnable? = null
 
+  val isSettlePosted: Boolean
+    get() = postedSettle != null
+
   init {
     // Material hides once the release point, projected by velocity * friction, passes half
     // the lowest detent. A higher friction lets short flicks dismiss, closer to iOS sheets.
@@ -59,7 +62,10 @@ class TrueSheetBottomSheetBehavior<V : View> : BottomSheetBehavior<V>() {
     sheet?.removeCallbacks(postedSettle)
     postedSettle = null
     if (sheet != null && sheet.isAttachedToWindow && sheet.parent.isLayoutRequested) {
-      postedSettle = Runnable { super.setState(state) }.also { sheet.post(it) }
+      postedSettle = Runnable {
+        postedSettle = null
+        super.setState(state)
+      }.also { sheet.post(it) }
       return
     }
     super.setState(state)

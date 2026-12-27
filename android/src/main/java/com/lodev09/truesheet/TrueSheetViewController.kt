@@ -883,7 +883,10 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
 
       else -> {
         val reportsHeldChange = hasUnreportedDetentChange && detentIndexBeforeKeyboard < 0
-        val acceptsSettle = !isKeyboardSettleDeferred || detentInfo.index == requestedIndex
+        // The keyboard commits its detent up front. An older settle can land before the posted
+        // one starts, and must not take it back.
+        val isSuperseded = detentIndexBeforeKeyboard >= 0 && behavior?.isSettlePosted == true
+        val acceptsSettle = !isSuperseded && (!isKeyboardSettleDeferred || detentInfo.index == requestedIndex)
         if (acceptsSettle && (detentInfo.index != currentDetentIndex || reportsHeldChange)) {
           currentDetentIndex = detentInfo.index
           if (!isKeyboardTransitioning) {
