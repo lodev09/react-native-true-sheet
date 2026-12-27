@@ -1449,6 +1449,12 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
       NSInteger index = self->_scheduledDetentIndexes.firstObject.integerValue;
       [self->_scheduledDetentIndexes removeObjectAtIndex:0];
+
+      // A later resize has already moved the sheet on, so it isn't at this detent's height
+      if (index != self->_activeDetentIndex) {
+        return;
+      }
+
       CGFloat detent = [self detentValueForIndex:index];
       [self.delegate viewControllerDidChangeDetent:index position:self.currentPosition detent:detent];
       [self->_grabberView updateAccessibilityValueWithIndex:index detentCount:self->_detents.count];
