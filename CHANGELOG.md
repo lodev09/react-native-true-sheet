@@ -4,7 +4,7 @@
 
 ### 🐛 Bug fixes
 
-- **iOS**: Two `resize()` calls less than 0.2 s apart no longer report the first detent at the second one's position, or leave `onPositionChange` with the wrong `index` afterwards. ([#0000](https://github.com/lodev09/react-native-true-sheet/pull/0000) by [@philiplindberg](https://github.com/philiplindberg))
+- **iOS**: Two `resize()` calls less than 0.2 s apart no longer report the first detent at the second one's position, or leave `onPositionChange` with the wrong `index` afterwards. ([#1146](https://github.com/lodev09/react-native-true-sheet/pull/1146) by [@philiplindberg](https://github.com/philiplindberg))
 
 ## 4.3.0
 
