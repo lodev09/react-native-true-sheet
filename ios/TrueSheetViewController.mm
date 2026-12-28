@@ -581,6 +581,10 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   return NO;
 }
 
+- (BOOL)hasPendingDetentChange {
+  return _pendingDetentIndex >= 0 || _scheduledDetentIndexes.count > 0;
+}
+
 // Detents added or removed around the sheet's detent keep the sheet there, at
 // its new index; removing the detent itself falls back to the same index.
 // Also runs while hidden by navigation, which re-presents at the active index.
@@ -610,7 +614,7 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
   [_grabberView updateAccessibilityValueWithIndex:index detentCount:detents.count];
 
   // A resize in flight reports its target once it lands
-  if (_pendingDetentIndex >= 0 || _scheduledDetentIndexes.count > 0) {
+  if (self.hasPendingDetentChange) {
     return;
   }
 
@@ -1449,6 +1453,12 @@ static BOOL TrueSheetIsPhoneIdiom(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
       NSInteger index = self->_scheduledDetentIndexes.firstObject.integerValue;
       [self->_scheduledDetentIndexes removeObjectAtIndex:0];
+
+      // A later resize can return to the same index before this callback runs.
+      if (self.hasPendingDetentChange || index != self->_activeDetentIndex) {
+        return;
+      }
+
       CGFloat detent = [self detentValueForIndex:index];
       [self.delegate viewControllerDidChangeDetent:index position:self.currentPosition detent:detent];
       [self->_grabberView updateAccessibilityValueWithIndex:index detentCount:self->_detents.count];
