@@ -232,8 +232,8 @@
       "publish": false
     },
     "hooks": {
-      "before:init": [
-        "yarn test",
+      "before:init": "yarn test",
+      "after:init": [
         "yarn bare build:ios",
         "yarn bare build:android"
       ],
