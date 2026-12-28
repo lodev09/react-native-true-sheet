@@ -844,9 +844,9 @@ static void TrueSheetRunAfterTransition(UIViewController *controller, dispatch_b
     return;
   }
 
-  // updateStateWithSize is too late for a view already waiting for layout: UIKit's
-  // layout pass is under way there, and layoutIfNeeded inside it skips that view.
-  [self layoutPendingContent];
+  // Mounted text needs its first layout before animateChanges: starts.
+  // Flushing Fabric here would consume a queued LayoutAnimation even on a no-op resize.
+  [_containerView layoutIfNeeded];
 
   [_controller.sheetPresentationController animateChanges:^{
     [self->_controller resizeToDetentIndex:index];
