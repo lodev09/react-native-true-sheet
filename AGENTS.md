@@ -46,7 +46,7 @@ Keep every layer in sync:
 
 ### Adding an iOS source folder
 
-`RNTrueSheet.podspec` (CocoaPods) and `Package.swift` (SwiftPM) both build `ios/` and `common/cpp/`. CocoaPods flattens headers and SwiftPM does not, so add any new folder that holds headers to `headerSearchPaths` in `Package.swift`. CI only builds CocoaPods, so a missing entry breaks SwiftPM apps silently.
+`RNTrueSheet.podspec` (CocoaPods) and `Package.swift` (SwiftPM) both build `ios/` and `common/cpp/`. CocoaPods flattens headers and SwiftPM does not, so add any new folder that holds headers to `headerSearchPaths` in `Package.swift`. The release build only uses CocoaPods, so a missing entry breaks SwiftPM apps silently.
 
 ### Verifying changes
 

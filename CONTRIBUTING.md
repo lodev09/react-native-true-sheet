@@ -113,7 +113,7 @@ Our pre-commit hooks verify that your commit message matches this format when co
 
 ### Publishing to npm
 
-We use [release-it](https://github.com/release-it/release-it) to bump the version, update the changelog and docs versions, tag, and create the GitHub release. It doesn't publish to npm, so publish manually afterwards.
+We use [release-it](https://github.com/release-it/release-it) to bump the version, update the changelog and docs versions, tag, and create the GitHub release. It runs the tests and builds the bare example for iOS and Android first, and stops if any of them fails. It doesn't publish to npm, so publish manually afterwards.
 
 Stable releases publish to the `latest` tag:
 
