@@ -844,6 +844,10 @@ static void TrueSheetRunAfterTransition(UIViewController *controller, dispatch_b
     return;
   }
 
+  // Mounted text needs its first layout before animateChanges: starts.
+  // Flushing Fabric here would consume a queued LayoutAnimation even on a no-op resize.
+  [_containerView layoutIfNeeded];
+
   [_controller.sheetPresentationController animateChanges:^{
     [self->_controller resizeToDetentIndex:index];
   }];

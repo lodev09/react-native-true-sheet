@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 🐛 Bug fixes
+
+- **iOS**: Text in a view shown just before a `resize()` no longer starts stretched and settles as the sheet moves. ([#1145](https://github.com/lodev09/react-native-true-sheet/pull/1145) by [@philiplindberg](https://github.com/philiplindberg))
+
 ## 4.3.0
 
 ### 🐛 Bug fixes
