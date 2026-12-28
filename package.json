@@ -145,7 +145,6 @@
     "react-test-renderer": "19.3.0",
     "release-it": "^20.0.1",
     "standard-navigation": "^0.0.9",
-    "turbo": "^2.5.6",
     "typescript": "~6.0.3"
   },
   "resolutions": {
@@ -234,6 +233,10 @@
     },
     "hooks": {
       "before:init": "yarn test",
+      "after:init": [
+        "yarn bare build:ios",
+        "yarn bare build:android"
+      ],
       "after:bump": "scripts/release.sh ${version}"
     },
     "github": {
