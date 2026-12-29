@@ -178,12 +178,10 @@ class TrueSheetView(private val reactContext: ThemedReactContext) :
     if (child is TrueSheetContainerView) {
       child.delegate = null
 
-      // Skip if already dismissing - snapshot preserves visuals during dismiss
-      if (!viewController.isBeingDismissed) {
-        viewController.createSheetSnapshot()
-        if (viewController.isPresented) {
-          dismiss(true) {}
-        }
+      // Snapshot preserves visuals during dismiss, including one that already runs
+      viewController.createSheetSnapshot()
+      if (!viewController.isBeingDismissed && viewController.isPresented) {
+        dismiss(true) {}
       }
     }
     viewController.removeView(child)

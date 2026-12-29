@@ -6,9 +6,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageView
@@ -572,9 +576,17 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   private var snapshotView: View? = null
 
   fun createSheetSnapshot() {
-    if (!isPresented) return
+    if (!isPresented || snapshotView != null) return
     val sheet = sheetView ?: return
     if (sheet.width <= 0 || sheet.height <= 0) return
+
+    // Fabric removes a view's descendants before the view itself, so an unmounting sheet is already
+    // empty here. The last frame on the surface still has its content.
+    val window = reactContext.currentActivity?.window
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && window != null && sheet.rootView === window.decorView) {
+      createSnapshotFromLastFrame(sheet, window)
+      return
+    }
 
     val bitmap = createBitmap(sheet.width, sheet.height)
     val canvas = Canvas(bitmap)
@@ -583,6 +595,44 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     val snapshot = ImageView(reactContext).apply {
       setImageBitmap(bitmap)
       layoutParams = LayoutParams(sheet.width, sheet.height)
+    }
+
+    sheet.addView(snapshot, 0)
+    snapshotView = snapshot
+  }
+
+  @RequiresApi(Build.VERSION_CODES.O)
+  private fun createSnapshotFromLastFrame(sheet: ViewGroup, window: Window) {
+    val location = IntArray(2)
+    sheet.getLocationInWindow(location)
+    val (left, top) = location
+    val visible = Rect(left, top, left + sheet.width, top + sheet.height)
+    if (!visible.intersect(0, 0, window.decorView.width, window.decorView.height)) return
+
+    val bitmap = createBitmap(visible.width(), visible.height())
+    val snapshot = ImageView(reactContext).apply {
+      setImageBitmap(bitmap)
+      layoutParams = LayoutParams(visible.width(), visible.height())
+      translationX = (visible.left - left).toFloat()
+      translationY = (visible.top - top).toFloat()
+    }
+
+    try {
+      PixelCopy.request(
+        window,
+        visible,
+        bitmap,
+        { result ->
+          when {
+            result == PixelCopy.SUCCESS -> snapshot.invalidate()
+            snapshotView === snapshot -> removeSheetSnapshot()
+          }
+        },
+        Handler(Looper.getMainLooper())
+      )
+    } catch (_: IllegalArgumentException) {
+      // The window hasn't drawn a frame yet
+      return
     }
 
     sheet.addView(snapshot, 0)
