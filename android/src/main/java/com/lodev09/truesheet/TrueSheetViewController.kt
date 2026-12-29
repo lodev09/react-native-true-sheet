@@ -200,6 +200,11 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   private var hasPendingConfigurationChange = false
   internal var isBeingDismissed = false
     private set
+
+  // A released drag heading below the lowest stop can only end hidden, so the will-dismiss
+  // events go out then, like iOS, instead of once the sheet is gone
+  private var isDragDismissCommitted = false
+  private var settleLastTop = -1
   var wasHiddenByScreen = false
   private var shouldAnimatePresent = false
   private var isPresentAnimating = false
@@ -551,6 +556,8 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
     hasPendingSizeChange = false
     hasPendingConfigurationChange = false
     isBeingDismissed = false
+    isDragDismissCommitted = false
+    settleLastTop = -1
     isPresented = false
     isSheetVisible = false
     wasHiddenByScreen = false
@@ -764,7 +771,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
       if (isBeingDismissed) return
       isBeingDismissed = true
       dismissKeyboard()
-      emitWillDismissEvents()
+      if (!isDragDismissCommitted) emitWillDismissEvents()
       finishDismiss()
       return
     }
@@ -804,6 +811,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
       BottomSheetBehavior.STATE_SETTLING -> {
         handleDragChange(sheetView)
         dismissKeyboardForSettleTarget(sheetView)
+        commitDragDismissIfHeadingHidden(sheetView)
       }
 
       else -> { }
@@ -1100,7 +1108,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   }
 
   fun dismiss(animated: Boolean = true) {
-    if (isBeingDismissed) return
+    if (isBeingDismissed || isDragDismissCommitted) return
 
     isBeingDismissed = true
     // Stops following the keyboard where it's drawn (see stopFollowingKeyboard)
@@ -1862,6 +1870,22 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
   private fun handleSettling(sheetView: View) {
     // A keyboard-floor drag was released — the first settle frame reveals the target
     keyboardSettleStartTop = if (hasKeyboardFloor && interactionState is InteractionState.Dragging) sheetView.top else -1
+    settleLastTop = if (interactionState is InteractionState.Dragging) sheetView.top else -1
+  }
+
+  /**
+   * BottomSheetBehavior keeps a released drag's target private. A settle frame below the
+   * lowest stop that still heads down can only end hidden, since the settle doesn't overshoot.
+   */
+  private fun commitDragDismissIfHeadingHidden(sheetView: View) {
+    if (settleLastTop < 0 || isDragDismissCommitted) return
+    val lastTop = settleLastTop
+    settleLastTop = sheetView.top
+    if (sheetView.top <= lastTop || sheetView.top <= detentCalculator.getLowestSheetTop()) return
+
+    isDragDismissCommitted = true
+    behavior?.isHideCommitted = true
+    emitWillDismissEvents()
   }
 
   /**
