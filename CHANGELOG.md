@@ -6,6 +6,7 @@
 
 - **iOS**: Text in a view shown just before a `resize()` no longer starts stretched and settles as the sheet moves. ([#1145](https://github.com/lodev09/react-native-true-sheet/pull/1145) by [@philiplindberg](https://github.com/philiplindberg))
 - **iOS**: Rapid `resize()` calls now report only the final detent in `onDetentChange` and the correct settled `index` in `onPositionChange`. ([#1146](https://github.com/lodev09/react-native-true-sheet/pull/1146) by [@philiplindberg](https://github.com/philiplindberg))
+- **Android**: A sheet that unmounts while it's presented now keeps its content as it slides out, instead of turning empty. ([#1150](https://github.com/lodev09/react-native-true-sheet/pull/1150) by [@setoy](https://github.com/setoy))
 
 ## 4.3.0
 
