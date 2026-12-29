@@ -27,6 +27,9 @@ class TrueSheetBottomSheetBehavior<V : View> : BottomSheetBehavior<V>() {
   var dismissThreshold: TrueSheetDismissThreshold = TrueSheetDismissThreshold.HALF
   var lowestSheetTop: (() -> Int)? = null
 
+  // Once a release is committed to hiding, the sheet can't be caught on its way out, like iOS
+  var isHideCommitted = false
+
   private var nestedDragged = false
   private var nestedReleaseVelocity = 0f
   private var trackedEventTime = -1L
@@ -178,11 +181,13 @@ class TrueSheetBottomSheetBehavior<V : View> : BottomSheetBehavior<V>() {
   }
 
   override fun onInterceptTouchEvent(parent: CoordinatorLayout, child: V, event: MotionEvent): Boolean {
+    if (isHideCommitted) return parent.isPointInChildBounds(child, event.x.toInt(), event.y.toInt())
     trackTouch(event)
     return super.onInterceptTouchEvent(parent, child, event)
   }
 
   override fun onTouchEvent(parent: CoordinatorLayout, child: V, event: MotionEvent): Boolean {
+    if (isHideCommitted) return true
     trackTouch(event)
     val wasDragging = state == STATE_DRAGGING
     val handled = super.onTouchEvent(parent, child, event)

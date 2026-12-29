@@ -6,6 +6,7 @@
 
 - **iOS**: Text in a view shown just before a `resize()` no longer starts stretched and settles as the sheet moves. ([#1145](https://github.com/lodev09/react-native-true-sheet/pull/1145) by [@philiplindberg](https://github.com/philiplindberg))
 - **iOS**: Rapid `resize()` calls now report only the final detent in `onDetentChange` and the correct settled `index` in `onPositionChange`. ([#1146](https://github.com/lodev09/react-native-true-sheet/pull/1146) by [@philiplindberg](https://github.com/philiplindberg))
+- **Android**: Swiping a sheet down now emits `onWillBlur`, `onWillDismiss`, and the parent's `onWillFocus` once the swipe commits, like iOS, instead of right before `onDidDismiss`. A sheet on its way out after a swipe can no longer be caught. ([#1148](https://github.com/lodev09/react-native-true-sheet/pull/1148) by [@Ben305](https://github.com/Ben305))
 
 ## 4.3.0
 
